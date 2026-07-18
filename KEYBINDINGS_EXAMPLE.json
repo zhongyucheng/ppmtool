@@ -1,0 +1,54 @@
+{
+  "$comment": "这是 package.json 中 keybindings 配置的示例代码。将此内容合并到 package.json 的 contributes 字段中。",
+  "$usage": "在 package.json 的 contributes 对象中添加 keybindings 数组",
+  
+  "contributes": {
+    "keybindings": [
+      {
+        "command": "ppmPreview.zoomIn",
+        "key": "ctrl+=",
+        "mac": "cmd+=",
+        "when": "activeCustomEditorId == 'ppmPreview.editor'",
+        "title": "PPM: 放大图像"
+      },
+      {
+        "command": "ppmPreview.zoomOut",
+        "key": "ctrl+-",
+        "mac": "cmd+-",
+        "when": "activeCustomEditorId == 'ppmPreview.editor'",
+        "title": "PPM: 缩小图像"
+      },
+      {
+        "command": "ppmPreview.resetView",
+        "key": "ctrl+0",
+        "mac": "cmd+0",
+        "when": "activeCustomEditorId == 'ppmPreview.editor'",
+        "title": "PPM: 重置视图"
+      },
+      {
+        "command": "ppmPreview.copyPixelInfo",
+        "key": "ctrl+shift+c",
+        "mac": "cmd+shift+c",
+        "when": "activeCustomEditorId == 'ppmPreview.editor'",
+        "title": "PPM: 复制像素信息"
+      },
+      {
+        "command": "ppmPreview.saveAsPng",
+        "key": "ctrl+shift+s",
+        "mac": "cmd+shift+s",
+        "when": "activeCustomEditorId == 'ppmPreview.editor'",
+        "title": "PPM: 导出为 PNG"
+      }
+    ]
+  },
+
+  "$implementationGuide": {
+    "description": "在 extension.ts 中实现上述命令的步骤",
+    "step1": "在 activate 函数中注册命令",
+    "step1_example": "vscode.commands.registerCommand('ppmPreview.zoomIn', () => { /* 发送消息到 webview */ })",
+    "step2": "实现 Extension Host → Webview 的消息传递",
+    "step2_example": "currentPanel.webview.postMessage({ type: 'zoomIn' })",
+    "step3": "在 webview/main.ts 中监听并处理消息",
+    "step3_example": "window.addEventListener('message', event => { if (event.data.type === 'zoomIn') { /* 执行缩放 */ } })"
+  }
+}

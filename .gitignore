@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+pkg/
+*.vsix
+
+**/.vscode/
+**/.qoder
+
+# Rust build artifacts
+rust/target/
+
+# Environment variables
+.env
+.env.local
+
+# IDE and OS files
+.DS_Store
+.vscode/*.code-workspace
+*.swp
+*.swo
+*~
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Testing
+.vscode-test/
+coverage/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
