@@ -108,6 +108,8 @@ let mouseX = -1;
 let mouseY = -1;
 let needsRender = false;
 let wasmModule: any = null;
+let loadVersion = 0;
+const MAX_PPM_FILE_BYTES = 256 * 1024 * 1024;
 
 // Panel resize state
 let isResizing = false;
@@ -163,6 +165,11 @@ async function init() {
             case 'ppmUri':
                 void handlePpmUri(message.uri, message.fileName);
                 break;
+            case 'language':
+                if (message.language === 'zh' || message.language === 'en') {
+                    setLanguage(message.language);
+                }
+                break;
             case 'error':
                 loadingEl.textContent = `Error: ${message.message}`;
                 break;
@@ -175,8 +182,15 @@ async function init() {
     // Setup event listeners
     setupCanvasEvents();
     setupPanelControls(vscode);
-    setupLanguageToggle();
+    setupLanguageToggle(vscode);
     setupPanelResize();
+
+    // VS Code restores webview state when this page is recreated, so retain
+    // the user's last language instead of falling back to Chinese on reload.
+    const savedLanguage = (vscode.getState() as { language?: unknown } | undefined)?.language;
+    if (savedLanguage === 'zh' || savedLanguage === 'en') {
+        currentLang = savedLanguage;
+    }
     setLanguage(currentLang);
 
     // Start render loop
@@ -191,6 +205,7 @@ function resizeCanvas() {
 
 // ===== PPM Loading =====
 async function handlePpmUri(uri: string, fileName: string) {
+    const requestVersion = ++loadVersion;
     loadingEl.textContent = t('loading');
     loadingEl.classList.remove('hidden');
     setPipelineLoaded(false);
@@ -202,10 +217,24 @@ async function handlePpmUri(uri: string, fileName: string) {
         if (!response.ok) {
             throw new Error(`Failed to read file: ${response.status}`);
         }
-        const ppmImage = ppmWasm.parse_ppm(new Uint8Array(await response.arrayBuffer()));
-        const rawPixels = ppmImage.pixels as Uint8Array;
+        const contentLength = Number(response.headers.get('content-length') ?? 0);
+        if (contentLength > MAX_PPM_FILE_BYTES) {
+            throw new Error(`PPM files larger than ${MAX_PPM_FILE_BYTES / 1024 / 1024} MB are not supported`);
+        }
+        const fileBytes = await response.arrayBuffer();
+        if (requestVersion !== loadVersion) return;
+        if (fileBytes.byteLength > MAX_PPM_FILE_BYTES) {
+            throw new Error(`PPM files larger than ${MAX_PPM_FILE_BYTES / 1024 / 1024} MB are not supported`);
+        }
+        const ppmImage = ppmWasm.parse_ppm(new Uint8Array(fileBytes));
+        // New bindings transfer the parser-owned buffer instead of cloning it.
+        // Keep the getter fallback for users with an older packaged WASM.
+        const rawPixels = (typeof ppmImage.take_pixels === 'function'
+            ? ppmImage.take_pixels()
+            : ppmImage.pixels) as Uint8Array;
         const pixels = new Uint8ClampedArray(rawPixels.buffer as ArrayBuffer, rawPixels.byteOffset, rawPixels.byteLength);
 
+        if (requestVersion !== loadVersion) return;
         imageData = {
             width: ppmImage.width,
             height: ppmImage.height,
@@ -519,12 +548,14 @@ function setPipelineLoaded(isLoaded: boolean) {
 }
 
 // ===== Language Toggle =====
-function setupLanguageToggle() {
+function setupLanguageToggle(vscode: ReturnType<typeof acquireVsCodeApi>) {
     document.querySelectorAll('.lang-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             const lang = btn.getAttribute('data-lang') as Lang;
             if (lang && lang !== currentLang) {
                 setLanguage(lang);
+                vscode.setState({ ...vscode.getState(), language: lang });
+                vscode.postMessage({ type: 'setLanguage', language: lang });
             }
         });
     });

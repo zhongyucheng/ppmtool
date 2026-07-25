@@ -1,10 +1,16 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import * as fs from 'fs';
+
+// Keep untrusted image inputs within a size that the extension host and the
+// webview can reasonably process. The parser has a matching pixel limit.
+const MAX_PPM_FILE_BYTES = 256 * 1024 * 1024;
+const MAX_PNG_EXPORT_BYTES = 128 * 1024 * 1024;
+const LANGUAGE_STORAGE_KEY = 'ppmPreview.language';
+type Lang = 'zh' | 'en';
 
 export function activate(context: vscode.ExtensionContext) {
     // Register custom editor provider for .ppm files
-    const provider = new PpmPreviewProvider(context.extensionUri);
+    const provider = new PpmPreviewProvider(context);
     context.subscriptions.push(
         vscode.window.registerCustomEditorProvider(
             'ppmPreview.editor',
@@ -40,7 +46,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
     private readonly _onDidChangeCustomDocument = new vscode.EventEmitter<vscode.CustomDocumentEditEvent>();
     readonly onDidChangeCustomDocument = this._onDidChangeCustomDocument.event;
 
-    constructor(private readonly extensionUri: vscode.Uri) {}
+    constructor(private readonly context: vscode.ExtensionContext) {}
 
     async openCustomDocument(
         uri: vscode.Uri,
@@ -62,7 +68,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
             // is currently previewing, rather than serializing file bytes through
             // the extension-host message bridge.
             localResourceRoots: [
-                this.extensionUri,
+                this.context.extensionUri,
                 vscode.Uri.file(path.dirname(document.uri.fsPath))
             ]
         };
@@ -75,9 +81,19 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
             async (message) => {
                 switch (message.type) {
                     case 'ready':
+                        await webviewPanel.webview.postMessage({
+                            type: 'language',
+                            language: this.getLanguage()
+                        });
                         // The webview fetches the file itself.  Keep this message
                         // only as a readiness handshake for file-change updates.
-                        this.sendFileUri(webviewPanel.webview, document.uri);
+                        await this.sendFileUri(webviewPanel.webview, document.uri);
+                        break;
+                    case 'setLanguage':
+                        const language = message.language;
+                        if (language === 'zh' || language === 'en') {
+                            await this.context.globalState.update(LANGUAGE_STORAGE_KEY, language);
+                        }
                         break;
                     case 'savePng':
                         // Handle save PNG request (data comes as base64)
@@ -90,15 +106,31 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
         );
 
         // Watch for file changes
-        const watcher = vscode.workspace.createFileSystemWatcher(document.uri.fsPath);
-        watcher.onDidChange(async () => {
-            this.sendFileUri(webviewPanel.webview, document.uri);
+        const parent = document.uri.with({ path: path.posix.dirname(document.uri.path) });
+        const watcher = vscode.workspace.createFileSystemWatcher(
+            new vscode.RelativePattern(parent, path.posix.basename(document.uri.path))
+        );
+        const changeSubscription = watcher.onDidChange(async () => {
+            await this.sendFileUri(webviewPanel.webview, document.uri);
         });
-        watcher.onDidDelete(() => watcher.dispose());
+        const deleteSubscription = watcher.onDidDelete(() => watcher.dispose());
+        webviewPanel.onDidDispose(() => {
+            changeSubscription.dispose();
+            deleteSubscription.dispose();
+            watcher.dispose();
+        });
     }
 
-    private sendFileUri(webview: vscode.Webview, uri: vscode.Uri) {
+    private getLanguage(): Lang {
+        return this.context.globalState.get<Lang>(LANGUAGE_STORAGE_KEY) ?? 'zh';
+    }
+
+    private async sendFileUri(webview: vscode.Webview, uri: vscode.Uri): Promise<void> {
         try {
+            const stat = await vscode.workspace.fs.stat(uri);
+            if (stat.size > MAX_PPM_FILE_BYTES) {
+                throw new Error(`PPM files larger than ${MAX_PPM_FILE_BYTES / 1024 / 1024} MB are not supported`);
+            }
             webview.postMessage({
                 type: 'ppmUri',
                 uri: webview.asWebviewUri(uri).toString(),
@@ -112,8 +144,14 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
         }
     }
 
-    private async handleSavePng(base64Data: string, originalUri: vscode.Uri) {
+    private async handleSavePng(base64Data: unknown, originalUri: vscode.Uri) {
         try {
+            if (typeof base64Data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64Data) || base64Data.length % 4 !== 0) {
+                throw new Error('Invalid PNG data received from preview');
+            }
+            if (base64Data.length > Math.ceil(MAX_PNG_EXPORT_BYTES / 3) * 4) {
+                throw new Error(`PNG exports larger than ${MAX_PNG_EXPORT_BYTES / 1024 / 1024} MB are not supported`);
+            }
             const pngUri = await vscode.window.showSaveDialog({
                 defaultUri: vscode.Uri.file(originalUri.fsPath.replace(/\.ppm$/i, '.png')),
                 filters: { 'PNG Images': ['png'] },
@@ -122,8 +160,11 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
 
             if (pngUri) {
                 const buffer = Buffer.from(base64Data, 'base64');
-                fs.writeFileSync(pngUri.fsPath, buffer);
-                vscode.window.showInformationMessage(`Saved as ${pngUri.fsPath}`);
+                if (buffer.length > MAX_PNG_EXPORT_BYTES) {
+                    throw new Error(`PNG exports larger than ${MAX_PNG_EXPORT_BYTES / 1024 / 1024} MB are not supported`);
+                }
+                await vscode.workspace.fs.writeFile(pngUri, buffer);
+                vscode.window.showInformationMessage(`Saved as ${pngUri.toString(true)}`);
             }
         } catch (err) {
             vscode.window.showErrorMessage(`Failed to save PNG: ${err}`);
@@ -135,13 +176,13 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
 
         // Get URIs for webview resources
         const wasmJsUri = webview.asWebviewUri(
-            vscode.Uri.joinPath(this.extensionUri, 'dist', 'pkg', 'ppm_parser.js')
+            vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'pkg', 'ppm_parser.js')
         );
         const scriptUri = webview.asWebviewUri(
-            vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview', 'main.js')
+            vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview', 'main.js')
         );
         const styleUri = webview.asWebviewUri(
-            vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview', 'styles.css')
+            vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview', 'styles.css')
         );
 
         return `<!DOCTYPE html>
@@ -149,7 +190,9 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline' 'unsafe-eval'; connect-src ${webview.cspSource} https://*.vscode-cdn.net; img-src ${webview.cspSource} data: blob:; worker-src ${webview.cspSource} blob:;">
+    <!-- wasm-unsafe-eval permits WebAssembly compilation only. Do not replace it
+         with unsafe-eval: that would also allow dynamically generated JavaScript. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}' ${webview.cspSource} 'wasm-unsafe-eval'; connect-src ${webview.cspSource}; img-src ${webview.cspSource} data: blob:;">
     <link rel="stylesheet" href="${styleUri}">
     <title>PPM Preview</title>
 </head>
@@ -231,8 +274,8 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
         <div class="resize-handle" id="resize-handle"></div>
         <div id="loading" data-i18n="loading">Loading PPM Preview...</div>
     </div>
-    <script>window.__WASM_JS_URL__ = "${wasmJsUri}";</script>
-    <script type="module" src="${scriptUri}"></script>
+    <script nonce="${nonce}">window.__WASM_JS_URL__ = "${wasmJsUri}";</script>
+    <script nonce="${nonce}" type="module" src="${scriptUri}"></script>
 </body>
 </html>`;
     }

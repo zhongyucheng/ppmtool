@@ -1,5 +1,9 @@
 use wasm_bindgen::prelude::*;
 
+/// Prevent hostile dimensions from allocating excessive memory in the browser.
+/// 32 Mi pixels require 128 MiB for the RGBA output before canvas overhead.
+const MAX_PIXELS: usize = 32 * 1024 * 1024;
+
 /// Skip whitespace and comments in raw byte data, advancing the cursor.
 fn skip_ws_comments_bytes(data: &[u8], cursor: &mut usize) {
     while *cursor < data.len() {
@@ -104,13 +108,28 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
         return Err(format!("Invalid max value: {}", max_val));
     }
 
-    // Skip exactly one whitespace character after max_val (PPM spec requirement)
+    // Skip the required separator after max_val. Treat CRLF as one separator;
+    // do not consume arbitrary whitespace because a P6 pixel may begin with it.
     if cursor < data.len() {
-        cursor += 1;
+        if data[cursor] == b'\r' && data.get(cursor + 1) == Some(&b'\n') {
+            cursor += 2;
+        } else if data[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        } else {
+            return Err("Missing whitespace after max value".to_string());
+        }
     }
 
-    let pixel_count = (width * height) as usize;
-    let mut pixels = Vec::with_capacity(pixel_count * 4);
+    let pixel_count = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(|| "Image dimensions overflow".to_string())?;
+    if pixel_count > MAX_PIXELS {
+        return Err(format!("Image has too many pixels: {} (maximum {})", pixel_count, MAX_PIXELS));
+    }
+    let rgba_bytes = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| "RGBA buffer size overflow".to_string())?;
+    let mut pixels = Vec::with_capacity(rgba_bytes);
 
     if is_binary {
         // P6: binary pixel data (raw bytes, not UTF-8)
@@ -382,6 +401,16 @@ mod tests {
     }
 
     #[test]
+    fn test_p6_crlf_header_preserves_first_pixel_byte() {
+        let mut data = Vec::new();
+        data.extend_from_slice(b"P6\r\n1 1\r\n255\r\n");
+        data.extend_from_slice(&[10, 20, 30]);
+
+        let img = parse_ppm_inner(&data).unwrap();
+        assert_eq!(&img.pixels[0..4], &[10, 20, 30, 255]);
+    }
+
+    #[test]
     fn test_p6_16bit_big_endian() {
         // max_val=1000, 1x1 pixel, 2 bytes per channel (big-endian)
         let mut data = Vec::new();
@@ -458,5 +487,14 @@ mod tests {
     fn test_zero_max_val_rejected() {
         let data = b"P3\n1 1\n0\n0 0 0\n";
         assert!(parse_ppm_inner(data).is_err());
+    }
+
+    #[test]
+    fn test_excessive_dimensions_rejected_before_allocation() {
+        let data = b"P6\n65536 65536\n255\n";
+        match parse_ppm_inner(data) {
+            Err(error) => assert!(error.contains("too many pixels")),
+            Ok(_) => panic!("oversized image must be rejected"),
+        }
     }
 }
