@@ -2,37 +2,93 @@
 
 English | [简体中文](README.md)
 
-A VS Code extension for previewing P3 and P6 PPM images, built with Rust, WebAssembly, and TypeScript.
+PPM Image Preview is a VS Code extension that uses Rust and WebAssembly to parse PPM images. It helps you inspect image-processing output, check pixel colors, and read positions using different coordinate conventions.
 
-![PPM preview and coordinate settings](images/preview.jpg)
+## Interface
 
-The screenshot shows the preview with a sample image. The expanded details area contains image information, coordinate settings, and a magnified pixel preview.
+With details collapsed, the bottom toolbar shows pixel values and frequently used actions.
+
+![Compact image preview](images/preview-compact.jpg)
+
+Expand Details to inspect image metadata, change the coordinate system, and view a magnified pixel preview.
+
+![Expanded details and coordinate settings](images/preview.jpg)
+
+The screenshots show a sample image in a browser preview environment.
 
 ## Features
 
-- Open `.ppm` files in an editor preview. The preview refreshes when the file changes.
-- Zoom with the mouse wheel, pan by dragging, and use the bottom toolbar to zoom or reset the view.
-- Hover over the image to inspect pixel coordinates, RGB values, and the color swatch. Copy the last sampled pixel's position, RGB values, and hexadecimal color.
-- Expand Details to inspect the image type and dimensions, view magnified pixels, and switch between Chinese and English.
-- Export the image as PNG.
+- **PPM support:** Read P3 ASCII and P6 binary images, including comments and files with maximum channel values up to 65535.
+- **Compact interface:** The bottom bar shows X, Y, RGB, and a color swatch. Details expand on demand, and toolbar controls wrap in narrow windows.
+- **Zoom and pan:** Zoom around the pointer with the mouse wheel and drag to pan. Single-finger dragging and pinch zoom are also supported.
+- **Pixel inspection:** Move the pointer over the image to inspect position and color. A crosshair follows the pointer and Details shows a magnified local preview.
+- **Configurable coordinates:** Choose any corner or the center as the origin and set the positive direction of each axis independently. The settings are saved for later previews.
+- **Copy and export:** Copy the sampled position, RGB values, and hexadecimal color, or export the image as PNG.
+- **Refresh and language selection:** The preview watches the open PPM file for changes. Chinese and English are available, and the selected language is saved.
 
-## Coordinate system
+## Install and open
 
-Open **Details → Coordinate system** to select an origin and axis directions. Choose any image corner or the center as the origin, choose left or right for positive X, and choose up or down for positive Y. Settings are saved for images opened later.
+VS Code 1.100 or later is required. After installing the extension, open a `.ppm` file in VS Code to display it with PPM Preview.
 
-By default, the top-left pixel is `(0, 0)`, X increases to the right, and Y increases downward. The center origin is the geometric center of the pixel coordinate range, `((width - 1) / 2, (height - 1) / 2)`. Coordinates may contain `0.5` for even-sized images. Displayed and copied positions use the selected coordinate system, while RGB values come from the original image pixel.
+If the file is already open as text, run **PPM: Open Preview** from the command palette. You can also use the editor's **Reopen Editor With** action and choose **PPM Preview**.
 
 ## Usage
 
-1. Open a `.ppm` file in VS Code to display the custom editor preview.
-2. Move the pointer over the image to inspect pixels. Expand Details to change the coordinate system.
-3. Use the bottom toolbar to zoom, reset, copy a pixel, or export a PNG.
+### Navigate the image
 
-Alternatively, run `PPM: Open Preview` from the command palette while a PPM text file is open.
+| Action | Result |
+| --- | --- |
+| Mouse wheel | Zoom around the pointer |
+| Drag with the left mouse button | Pan the image |
+| `−` / `+` | Zoom out or in |
+| Reset | Center and fit the image in the available canvas, up to 100% |
+| Single-finger drag / pinch | Pan / zoom on a touch device |
+
+The zoom range is 1%–10000%. The image is smoothed when zoomed out and pixel edges remain sharp when zoomed in. Resizing the window or expanding Details changes the available canvas area.
+
+### Inspect and copy a pixel
+
+1. Move the pointer over an image pixel. The bottom bar shows its X, Y, RGB values, and color swatch.
+2. Expand **Details** to inspect nearby pixels in the magnified preview. A box marks the current pixel.
+3. Select **Copy pixel** to copy the position, RGB values, and Hex color, for example:
+
+   ```text
+   Position: (12, 34)
+   RGB: (128, 64, 32)
+   Hex: #804020
+   ```
+
+After the pointer leaves the canvas, Copy uses the most recently sampled valid pixel. The interface displays a prompt if no valid pixel is selected.
+
+### Set the origin and axis directions
+
+Open **Details → Coordinate system** and select:
+
+- **Origin:** top left, top right, bottom left, bottom right, or center.
+- **Positive X:** right or left.
+- **Positive Y:** down or up.
+
+By default the top-left pixel is `(0, 0)`, X increases to the right, and Y increases downward. Changes update the selected pixel immediately and are saved for later previews. The bottom bar and copied position use the selected coordinate system, while color values come from the corresponding image pixel.
+
+The center origin is the geometric center of the pixel coordinate range, `((width - 1) / 2, (height - 1) / 2)`. For example, a 4×4 image has its center at original coordinates `(1.5, 1.5)`. With positive X to the right and positive Y downward, the top-left pixel is shown as `(-1.5, -1.5)`. Odd-sized dimensions have a center pixel; even-sized dimensions produce half-integer coordinates.
+
+### Export PNG and change language
+
+Select **Export PNG** and choose a destination in the save dialog. The PNG uses the original image data, so view zoom and pan do not change its dimensions.
+
+Expand **Details** and select **中文** or **EN** to switch languages. The selection is saved for new previews.
+
+## Notes
+
+- PPM input is limited to 256 MiB and PNG export data to 128 MiB. A decoded image may use more memory than its file size.
+- Pixel inspection and PNG export use 8-bit RGB image data. PPM files with maximum channel values above 255 are converted to 0–255 during parsing, which can reduce precision.
+- Origin and direction settings affect displayed and copied positions. They do not change the file or the exported image.
+- Coordinate and language preferences are stored in VS Code extension global state. Other already-open previews do not update immediately; new previews read the saved settings.
+- If an image fails to load, check that it is a valid P3/P6 PPM file, is within the size limit, and review the error shown in VS Code.
 
 ## Development and build
 
-VS Code 1.100 or later, Node.js, and npm are required. Rebuilding the parser also requires Rust and `wasm-pack`.
+Node.js, npm, and VS Code 1.100 or later are required. Rust and `wasm-pack` are also required to rebuild the parser.
 
 ```bash
 npm install
@@ -42,7 +98,7 @@ node --test test/*.test.cjs
 npm run package
 ```
 
-`npm run package` builds the production extension assets. Creating a VSIX installer requires the VS Code extension packaging tool separately.
+`npm run compile` builds development assets, and `npm run package` builds production assets. Creating a VSIX installer requires the VS Code extension packaging tool separately.
 
 ## License
 

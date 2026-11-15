@@ -2,7 +2,7 @@
   "name": "ppm-preview",
   "displayName": "PPM Image Preview",
   "description": "Preview PPM (Portable Pixmap) image files with WASM-powered rendering",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "zhongyucheng",
   "icon": "images/icon.png",
   "license": "MIT",
