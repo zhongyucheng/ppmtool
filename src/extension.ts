@@ -1,10 +1,12 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
+import { normalizeCoordinateSettings } from './webview/coordinates';
 
 // Keep untrusted image inputs within a size that the extension host and the
 // webview can reasonably process. The parser has a matching pixel limit.
 const MAX_PPM_FILE_BYTES = 256 * 1024 * 1024;
 const MAX_PNG_EXPORT_BYTES = 128 * 1024 * 1024;
+const COORDINATES_STORAGE_KEY = 'ppmPreview.coordinates';
 const LANGUAGE_STORAGE_KEY = 'ppmPreview.language';
 type Lang = 'zh' | 'en';
 
@@ -82,6 +84,10 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
                 switch (message.type) {
                     case 'ready':
                         await webviewPanel.webview.postMessage({
+                            type: 'coordinates',
+                            settings: normalizeCoordinateSettings(this.context.globalState.get(COORDINATES_STORAGE_KEY))
+                        });
+                        await webviewPanel.webview.postMessage({
                             type: 'language',
                             language: this.getLanguage()
                         });
@@ -93,6 +99,15 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
                         const language = message.language;
                         if (language === 'zh' || language === 'en') {
                             await this.context.globalState.update(LANGUAGE_STORAGE_KEY, language);
+                        }
+                        break;
+                    case 'setCoordinates':
+                        try {
+                            await this.context.globalState.update(
+                                COORDINATES_STORAGE_KEY, normalizeCoordinateSettings(message.settings)
+                            );
+                        } catch {
+                            await webviewPanel.webview.postMessage({ type: 'coordinateSaveError' });
                         }
                         break;
                     case 'savePng':
@@ -199,79 +214,67 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
 <body>
     <div id="app">
         <canvas id="canvas"></canvas>
-        <div id="info-panel" aria-label="PPM preview control panel">
-            <div class="panel-header">
-                <div class="brand">
-                    <div class="brand-mark" aria-hidden="true">AI</div>
-                    <div>
-                        <div class="brand-title" data-i18n="brandTitle">AI视觉工作台</div>
-                        <div class="brand-status"><span></span><span data-i18n="modelLoaded">模型已加载</span></div>
-                    </div>
+        <footer id="info-panel" aria-label="PPM preview controls">
+            <div class="status-bar">
+                <div class="pixel-readout" aria-label="Pixel values">
+                    <span id="color-swatch" aria-hidden="true"></span>
+                    <span>X <b id="pixel-x">-</b></span><span>Y <b id="pixel-y">-</b></span>
+                    <span class="rgb-readout">RGB <b id="pixel-r">-</b> <b id="pixel-g">-</b> <b id="pixel-b">-</b></span>
                 </div>
-                <div class="lang-toggle" id="lang-toggle" title="切换语言 / Toggle Language">
-                    <span class="lang-btn active" data-lang="zh">中</span>
-                    <span class="lang-btn" data-lang="en">EN</span>
-                </div>
-            </div>
-            <div class="panel-section">
-                <div class="section-title"><span class="section-icon">▧</span><h3 data-i18n="imageInfo">图像信息</h3></div>
-                <div class="image-info-grid">
-                    <div class="image-preview-tile" aria-hidden="true">
-                        <div class="preview-icon"></div>
-                    </div>
-                    <div class="info-list">
-                        <div class="info-row"><span data-i18n="type">类型:</span> <span id="info-type">-</span></div>
-                        <div class="info-row"><span data-i18n="width">宽度:</span> <span id="info-width">-</span></div>
-                        <div class="info-row"><span data-i18n="height">高度:</span> <span id="info-height">-</span></div>
-                        <div class="info-row"><span data-i18n="scale">缩放:</span> <span id="info-scale">-</span></div>
-                    </div>
-                    <div class="scale-status" aria-hidden="true">
-                        <div class="scale-ring"><span id="scale-ring-value">-</span><small data-i18n="scaleLabel">缩放</small></div>
-                    </div>
+                <div class="toolbar" role="group" aria-label="Zoom and image actions">
+                    <button id="btn-zoom-out" aria-label="Zoom out">−</button>
+                    <output id="info-scale" aria-label="Scale">-</output>
+                    <button id="btn-zoom-in" aria-label="Zoom in">+</button>
+                    <button id="btn-reset" data-i18n="reset">重置</button>
+                    <button id="btn-copy" data-i18n="copyShort">复制像素</button>
+                    <button id="btn-save" data-i18n="saveShort">导出 PNG</button>
                 </div>
             </div>
-            <div class="panel-section">
-                <div class="section-title"><span class="section-icon">⌖</span><h3 data-i18n="mousePixel">像素坐标</h3></div>
-                <div class="pixel-info-grid">
-                    <div class="pixel-preview">
-                        <div class="color-swatch" id="color-swatch"></div>
-                        <span data-i18n="magnifiedPreview">16x 放大预览</span>
-                    </div>
-                    <div class="pixel-details">
-                        <div class="info-row"><span>X:</span> <span id="pixel-x">-</span></div>
-                        <div class="info-row"><span>Y:</span> <span id="pixel-y">-</span></div>
-                        <div class="info-row"><span>R:</span> <span id="pixel-r">-</span></div>
-                        <div class="info-row"><span>G:</span> <span id="pixel-g">-</span></div>
-                        <div class="info-row"><span>B:</span> <span id="pixel-b">-</span></div>
-                    </div>
+            <details id="inspector">
+                <summary data-i18n="details">详情</summary>
+                <div class="inspector-content">
+                    <section>
+                        <h3 data-i18n="imageInfo">图像信息</h3>
+                        <dl>
+                            <div><dt data-i18n="type">类型</dt><dd id="info-type">-</dd></div>
+                            <div><dt data-i18n="width">宽度</dt><dd id="info-width">-</dd></div>
+                            <div><dt data-i18n="height">高度</dt><dd id="info-height">-</dd></div>
+                        </dl>
+                        <p id="pipeline-status" data-i18n="pipelineIdle" role="status">等待加载</p>
+                        <div class="lang-toggle" aria-label="Language">
+                            <button class="lang-btn active" data-lang="zh">中文</button>
+                            <button class="lang-btn" data-lang="en">EN</button>
+                        </div>
+                    </section>
+                    <section class="coordinate-settings">
+                        <h3 data-i18n="coordinates">坐标参考系</h3>
+                        <label for="coordinate-origin" data-i18n="origin">参考原点</label>
+                        <select id="coordinate-origin">
+                            <option value="top-left" data-i18n="topLeft">左上角</option>
+                            <option value="top-right" data-i18n="topRight">右上角</option>
+                            <option value="bottom-left" data-i18n="bottomLeft">左下角</option>
+                            <option value="bottom-right" data-i18n="bottomRight">右下角</option>
+                            <option value="center" data-i18n="center">中心</option>
+                        </select>
+                        <label for="coordinate-x" data-i18n="xPositive">X 正方向</label>
+                        <select id="coordinate-x">
+                            <option value="1" data-i18n="right">向右 →</option>
+                            <option value="-1" data-i18n="left">向左 ←</option>
+                        </select>
+                        <label for="coordinate-y" data-i18n="yPositive">Y 正方向</label>
+                        <select id="coordinate-y">
+                            <option value="1" data-i18n="down">向下 ↓</option>
+                            <option value="-1" data-i18n="up">向上 ↑</option>
+                        </select>
+                        <p class="settings-note" data-i18n="coordinateHint">自动保存，适用于所有图片。偶数尺寸的中心坐标含半像素。</p>
+                    </section>
+                    <section class="magnifier-section">
+                        <h3 data-i18n="magnifiedPreview">像素放大预览</h3>
+                        <canvas id="pixel-preview" width="144" height="144" aria-label="Magnified pixels"></canvas>
+                    </section>
                 </div>
-            </div>
-            <div class="panel-section">
-                <div class="section-title"><span class="section-icon">⌕</span><h3 data-i18n="zoomControls">缩放控制</h3></div>
-                <div class="panel-controls">
-                    <button id="btn-zoom-in" title="Zoom In">+</button>
-                    <button id="btn-zoom-out" title="Zoom Out">−</button>
-                    <button id="btn-reset" data-i18n="reset" title="Reset Zoom">重置</button>
-                </div>
-            </div>
-            <button id="btn-copy" class="btn-full"><span class="btn-icon">▣</span><span data-i18n="copyToClipboard">复制到剪贴板</span><span class="btn-arrow">›</span></button>
-            <button id="btn-save" class="btn-full"><span class="btn-icon">⇩</span><span data-i18n="saveAsPng">保存为 PNG</span><span class="btn-arrow">›</span></button>
-            <div class="pipeline-panel" id="pipeline-panel">
-                <div class="pipeline-title"><span></span><span data-i18n="pipeline">处理流水线</span><strong id="pipeline-status" data-i18n="pipelineIdle">等待加载</strong></div>
-                <div class="pipeline-steps" aria-live="polite">
-                    <div class="pipeline-step" data-step="load"><span>▧</span><small data-i18n="loadImage">加载图像</small><b></b></div>
-                    <i></i>
-                    <div class="pipeline-step" data-step="pixel"><span>◬</span><small data-i18n="pixelAnalysis">像素分析</small><b></b></div>
-                    <i></i>
-                    <div class="pipeline-step" data-step="feature"><span>✣</span><small data-i18n="featureExtract">特征提取</small><b></b></div>
-                    <i></i>
-                    <div class="pipeline-step" data-step="enhance"><span>✦</span><small data-i18n="aiEnhance">AI增强</small><b></b></div>
-                    <i></i>
-                    <div class="pipeline-step" data-step="done"><span>✓</span><small data-i18n="done">完成</small><b></b></div>
-                </div>
-            </div>
-        </div>
-        <div class="resize-handle" id="resize-handle"></div>
+            </details>
+        </footer>
         <div id="loading" data-i18n="loading">Loading PPM Preview...</div>
     </div>
     <script nonce="${nonce}">window.__WASM_JS_URL__ = "${wasmJsUri}";</script>

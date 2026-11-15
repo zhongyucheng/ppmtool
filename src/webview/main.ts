@@ -1,5 +1,7 @@
+import { normalizeCoordinateSettings, transformCoordinates } from './coordinates';
+
 // PPM Preview Webview - Main Logic
-// Handles WASM loading, Canvas rendering, zoom/pan, crosshair, pixel info, i18n, and panel resize
+// Handles WASM loading, Canvas rendering, zoom/pan, crosshair, pixel info, i18n, and compact inspector
 
 interface PpmImageData {
     width: number;
@@ -14,7 +16,15 @@ type Lang = 'zh' | 'en';
 
 const translations: Record<Lang, Record<string, string>> = {
     en: {
-        brandTitle: 'AI Vision Console',
+        coordinates: 'Coordinate system', origin: 'Origin',
+        topLeft: 'Top left', topRight: 'Top right', bottomLeft: 'Bottom left', bottomRight: 'Bottom right', center: 'Center',
+        xPositive: 'Positive X', yPositive: 'Positive Y', right: 'Right →', left: 'Left ←', down: 'Down ↓', up: 'Up ↑',
+        coordinateHint: 'Automatically saved for all images. Even-sized centers use half-pixel coordinates.',
+        coordinateSaveError: 'Failed to save coordinate settings. Please try again.',
+
+        details: 'Details',
+        copyShort: 'Copy pixel',
+        saveShort: 'Export PNG',
         imageInfo: 'Image Info',
         type: 'Type:',
         width: 'Width:',
@@ -27,7 +37,7 @@ const translations: Record<Lang, Record<string, string>> = {
         loading: 'Loading PPM Preview...',
         modelLoaded: 'Model loaded',
         scaleLabel: 'Scale',
-        magnifiedPreview: '16x preview',
+        magnifiedPreview: 'Pixel preview',
         zoomControls: 'Zoom Controls',
         pipeline: 'Processing Pipeline',
         loadImage: 'Load image',
@@ -42,7 +52,15 @@ const translations: Record<Lang, Record<string, string>> = {
         failedToCopy: 'Failed to copy',
     },
     zh: {
-        brandTitle: 'AI视觉工作台',
+        coordinates: '坐标参考系', origin: '参考原点',
+        topLeft: '左上角', topRight: '右上角', bottomLeft: '左下角', bottomRight: '右下角', center: '中心',
+        xPositive: 'X 正方向', yPositive: 'Y 正方向', right: '向右 →', left: '向左 ←', down: '向下 ↓', up: '向上 ↑',
+        coordinateHint: '自动保存，适用于所有图片。偶数尺寸的中心坐标含半像素。',
+        coordinateSaveError: '坐标配置保存失败，请重试。',
+
+        details: '详情',
+        copyShort: '复制像素',
+        saveShort: '导出 PNG',
         imageInfo: '图像信息',
         type: '类型:',
         width: '宽度:',
@@ -55,7 +73,7 @@ const translations: Record<Lang, Record<string, string>> = {
         loading: '正在加载 PPM 预览...',
         modelLoaded: '模型已加载',
         scaleLabel: '缩放',
-        magnifiedPreview: '16x 放大预览',
+        magnifiedPreview: '像素放大预览',
         zoomControls: '缩放控制',
         pipeline: '处理流水线',
         loadImage: '加载图像',
@@ -72,6 +90,7 @@ const translations: Record<Lang, Record<string, string>> = {
 };
 
 let currentLang: Lang = 'zh';
+let coordinateSettings = normalizeCoordinateSettings(undefined);
 
 function t(key: string): string {
     return translations[currentLang][key] ?? key;
@@ -106,25 +125,11 @@ let dragOffsetX = 0;
 let dragOffsetY = 0;
 let mouseX = -1;
 let mouseY = -1;
+let selectedPixel: { x: number; y: number } | null = null;
 let needsRender = false;
 let wasmModule: any = null;
 let loadVersion = 0;
 const MAX_PPM_FILE_BYTES = 256 * 1024 * 1024;
-
-// Panel resize state
-let isResizing = false;
-let panelWidth = 355;
-let panelHeight = 720;
-let resizeStartX = 0;
-let resizeStartY = 0;
-let resizeStartWidth = panelWidth;
-let resizeStartHeight = panelHeight;
-const PANEL_LEFT = 12;
-const PANEL_TOP = 12;
-const RESIZE_HANDLE_SIZE = 16;
-const PANEL_MIN_WIDTH = 300;
-const PANEL_MAX_WIDTH = 460;
-const PANEL_MIN_HEIGHT = 480;
 
 const canvas = document.getElementById('canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -141,8 +146,7 @@ const pixelR = document.getElementById('pixel-r')!;
 const pixelG = document.getElementById('pixel-g')!;
 const pixelB = document.getElementById('pixel-b')!;
 const colorSwatch = document.getElementById('color-swatch') as HTMLElement;
-const scaleRingValue = document.getElementById('scale-ring-value')!;
-const pipelinePanel = document.getElementById('pipeline-panel')!;
+const pixelPreview = document.getElementById('pixel-preview') as HTMLCanvasElement;
 const pipelineStatus = document.getElementById('pipeline-status')!;
 
 // Offscreen canvas for pre-rendered image
@@ -170,6 +174,13 @@ async function init() {
                     setLanguage(message.language);
                 }
                 break;
+            case 'coordinates':
+                applyCoordinateSettings(message.settings);
+                vscode.setState({ ...vscode.getState(), coordinates: coordinateSettings });
+                break;
+            case 'coordinateSaveError':
+                showToast(t('coordinateSaveError'));
+                break;
             case 'error':
                 loadingEl.textContent = `Error: ${message.message}`;
                 break;
@@ -183,7 +194,12 @@ async function init() {
     setupCanvasEvents();
     setupPanelControls(vscode);
     setupLanguageToggle(vscode);
-    setupPanelResize();
+    setupCoordinateSettings(vscode);
+    // Observe the available canvas area as the toolbar wraps or details open.
+    new ResizeObserver(() => {
+        resizeCanvas();
+        requestRender();
+    }).observe(canvas);
 
     // VS Code restores webview state when this page is recreated, so retain
     // the user's last language instead of falling back to Chinese on reload.
@@ -192,6 +208,7 @@ async function init() {
         currentLang = savedLanguage;
     }
     setLanguage(currentLang);
+    applyCoordinateSettings(vscode.getState()?.coordinates);
 
     // Start render loop
     requestRender();
@@ -199,8 +216,12 @@ async function init() {
 
 // ===== Canvas Sizing =====
 function resizeCanvas() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    offsetX += (width - canvas.width) / 2;
+    offsetY += (height - canvas.height) / 2;
+    canvas.width = width;
+    canvas.height = height;
 }
 
 // ===== PPM Loading =====
@@ -209,6 +230,8 @@ async function handlePpmUri(uri: string, fileName: string) {
     loadingEl.textContent = t('loading');
     loadingEl.classList.remove('hidden');
     setPipelineLoaded(false);
+    selectedPixel = null;
+    updatePixelInfo(-1, -1);
     try {
         const [ppmWasm, response] = await Promise.all([
             loadWasm(),
@@ -276,8 +299,8 @@ async function loadWasm(): Promise<any> {
 function fitImageToView() {
     if (!imageData) return;
     const padding = 40;
-    const availW = canvas.width - padding * 2;
-    const availH = canvas.height - padding * 2;
+    const availW = Math.max(1, canvas.width - padding * 2);
+    const availH = Math.max(1, canvas.height - padding * 2);
     scale = Math.min(availW / imageData.width, availH / imageData.height, 1.0);
     offsetX = (canvas.width - imageData.width * scale) / 2;
     offsetY = (canvas.height - imageData.height * scale) / 2;
@@ -288,8 +311,6 @@ function updateScaleDisplay() {
     const scalePercent = Math.round(scale * 100);
     const displayValue = `${scalePercent}%`;
     infoScale.textContent = displayValue;
-    scaleRingValue.textContent = displayValue;
-    scaleRingValue.parentElement?.style.setProperty('--scale-percent', `${Math.min(scalePercent, 100)}%`);
 }
 
 // ===== Rendering =====
@@ -351,19 +372,28 @@ function screenToImage(sx: number, sy: number): { x: number; y: number } | null 
 
 function updatePixelInfo(sx: number, sy: number) {
     const pos = screenToImage(sx, sy);
+    selectedPixel = pos;
     if (pos && imageData) {
         const idx = (pos.y * imageData.width + pos.x) * 4;
         const r = imageData.pixels[idx];
         const g = imageData.pixels[idx + 1];
         const b = imageData.pixels[idx + 2];
 
-        pixelX.textContent = `${pos.x}`;
-        pixelY.textContent = `${pos.y}`;
-        pixelR.textContent = `${r} (${(r / 255).toFixed(4)})`;
-        pixelG.textContent = `${g} (${(g / 255).toFixed(4)})`;
-        pixelB.textContent = `${b} (${(b / 255).toFixed(4)})`;
+        updateCoordinateDisplay();
+        pixelR.textContent = `${r}`;
+        pixelG.textContent = `${g}`;
+        pixelB.textContent = `${b}`;
 
         colorSwatch.style.background = `rgb(${r}, ${g}, ${b})`;
+        const previewCtx = pixelPreview.getContext('2d')!;
+        previewCtx.clearRect(0, 0, 144, 144);
+        previewCtx.imageSmoothingEnabled = false;
+        if (offscreenCanvas) {
+            previewCtx.drawImage(offscreenCanvas, pos.x - 4, pos.y - 4, 9, 9, 0, 0, 144, 144);
+            previewCtx.strokeStyle = r + g + b > 382 ? '#000' : '#fff';
+            previewCtx.lineWidth = 1;
+            previewCtx.strokeRect(64.5, 64.5, 15, 15);
+        }
     } else {
         pixelX.textContent = '-';
         pixelY.textContent = '-';
@@ -371,6 +401,40 @@ function updatePixelInfo(sx: number, sy: number) {
         pixelG.textContent = '-';
         pixelB.textContent = '-';
         colorSwatch.style.background = '';
+        pixelPreview.getContext('2d')!.clearRect(0, 0, 144, 144);
+    }
+}
+
+// Pixel lookup always uses image indices. Only the displayed/copied position is transformed.
+function updateCoordinateDisplay() {
+    if (!selectedPixel || !imageData) return;
+    const coordinates = transformCoordinates(selectedPixel, imageData.width, imageData.height, coordinateSettings);
+    pixelX.textContent = `${coordinates.x}`;
+    pixelY.textContent = `${coordinates.y}`;
+}
+
+function applyCoordinateSettings(value: unknown) {
+    coordinateSettings = normalizeCoordinateSettings(value);
+    (document.getElementById('coordinate-origin') as HTMLSelectElement).value = coordinateSettings.origin;
+    (document.getElementById('coordinate-x') as HTMLSelectElement).value = `${coordinateSettings.xDirection}`;
+    (document.getElementById('coordinate-y') as HTMLSelectElement).value = `${coordinateSettings.yDirection}`;
+    updateCoordinateDisplay();
+}
+
+function setupCoordinateSettings(vscode: ReturnType<typeof acquireVsCodeApi>) {
+    const origin = document.getElementById('coordinate-origin') as HTMLSelectElement;
+    const xDirection = document.getElementById('coordinate-x') as HTMLSelectElement;
+    const yDirection = document.getElementById('coordinate-y') as HTMLSelectElement;
+    for (const select of [origin, xDirection, yDirection]) {
+        select.addEventListener('change', () => {
+            applyCoordinateSettings({
+                origin: origin.value,
+                xDirection: Number(xDirection.value),
+                yDirection: Number(yDirection.value),
+            });
+            vscode.setState({ ...vscode.getState(), coordinates: coordinateSettings });
+            vscode.postMessage({ type: 'setCoordinates', settings: coordinateSettings });
+        });
     }
 }
 
@@ -512,7 +576,7 @@ function setupPanelControls(vscode: any) {
 
     // Copy to clipboard
     document.getElementById('btn-copy')!.addEventListener('click', () => {
-        const pos = screenToImage(mouseX, mouseY);
+        const pos = selectedPixel;
         if (!pos || !imageData) {
             showToast(t('noPixelSelected'));
             return;
@@ -522,7 +586,8 @@ function setupPanelControls(vscode: any) {
         const g = imageData.pixels[idx + 1];
         const b = imageData.pixels[idx + 2];
         const hex = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-        const text = `Position: (${pos.x}, ${pos.y})\nRGB: (${r}, ${g}, ${b})\nHex: ${hex}`;
+        const coordinates = transformCoordinates(pos, imageData.width, imageData.height, coordinateSettings);
+        const text = `Position: (${coordinates.x}, ${coordinates.y})\nRGB: (${r}, ${g}, ${b})\nHex: ${hex}`;
 
         navigator.clipboard.writeText(text).then(() => {
             showToast(t('copiedToClipboard'));
@@ -542,7 +607,6 @@ function setupPanelControls(vscode: any) {
 
 function setPipelineLoaded(isLoaded: boolean) {
     const key = isLoaded ? 'pipelineLoaded' : 'pipelineIdle';
-    pipelinePanel.classList.toggle('loaded', isLoaded);
     pipelineStatus.setAttribute('data-i18n', key);
     pipelineStatus.textContent = t(key);
 }
@@ -559,58 +623,6 @@ function setupLanguageToggle(vscode: ReturnType<typeof acquireVsCodeApi>) {
             }
         });
     });
-}
-
-// ===== Panel Resize =====
-function setupPanelResize() {
-    const infoPanel = document.getElementById('info-panel')!;
-    const resizeHandle = document.getElementById('resize-handle')!;
-
-    function updatePanelSize(newWidth: number, newHeight: number) {
-        panelWidth = Math.max(PANEL_MIN_WIDTH, Math.min(PANEL_MAX_WIDTH, newWidth));
-        const maxHeight = Math.max(280, window.innerHeight - PANEL_TOP * 2);
-        const minHeight = Math.min(PANEL_MIN_HEIGHT, maxHeight);
-        panelHeight = Math.max(minHeight, Math.min(maxHeight, newHeight));
-        infoPanel.style.width = `${panelWidth}px`;
-        infoPanel.style.height = `${panelHeight}px`;
-        resizeHandle.style.left = `${panelWidth + PANEL_LEFT - RESIZE_HANDLE_SIZE}px`;
-        resizeHandle.style.top = `${panelHeight + PANEL_TOP - RESIZE_HANDLE_SIZE}px`;
-    }
-
-    resizeHandle.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        isResizing = true;
-        resizeStartX = e.clientX;
-        resizeStartY = e.clientY;
-        resizeStartWidth = panelWidth;
-        resizeStartHeight = panelHeight;
-        resizeHandle.classList.add('active');
-        document.body.style.cursor = 'nwse-resize';
-        document.body.style.userSelect = 'none';
-    });
-
-    window.addEventListener('mousemove', (e) => {
-        if (!isResizing) return;
-        const newWidth = resizeStartWidth + e.clientX - resizeStartX;
-        const newHeight = resizeStartHeight + e.clientY - resizeStartY;
-        updatePanelSize(newWidth, newHeight);
-    });
-
-    window.addEventListener('mouseup', () => {
-        if (isResizing) {
-            isResizing = false;
-            resizeHandle.classList.remove('active');
-            document.body.style.cursor = '';
-            document.body.style.userSelect = '';
-        }
-    });
-
-    window.addEventListener('resize', () => {
-        updatePanelSize(panelWidth, Math.min(panelHeight, window.innerHeight - PANEL_TOP * 2));
-    });
-
-    // Initialize handle position
-    updatePanelSize(panelWidth, Math.min(panelHeight, window.innerHeight - PANEL_TOP * 2));
 }
 
 // ===== Toast =====
