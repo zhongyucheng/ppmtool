@@ -73,7 +73,7 @@ test('extension saves coordinate settings and restores them in a newly created p
         commands: { registerCommand: () => disposable },
         workspace: {
             fs: { stat: async () => ({ size: 32 }) },
-            createFileSystemWatcher: () => ({ ...disposable, onDidChange: () => disposable, onDidDelete: () => disposable }),
+            createFileSystemWatcher: () => ({ ...disposable, onDidCreate: () => ({ dispose() {} }), onDidChange: () => disposable, onDidDelete: () => disposable }),
         },
     };
     const extension = { exports: {} };

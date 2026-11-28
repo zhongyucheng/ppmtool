@@ -56,10 +56,10 @@ module.exports = (env = {}, argv = {}) => {
     name: 'webview',
     target: 'web',
     mode: isProduction ? 'production' : 'development',
-    entry: './src/webview/main.ts',
+    entry: { main: './src/webview/main.ts', worker: './src/webview/worker.ts' },
     output: {
       path: path.resolve(__dirname, 'dist', 'webview'),
-      filename: 'main.js',
+      filename: '[name].js',
       libraryTarget: 'module'
     },
     experiments: {

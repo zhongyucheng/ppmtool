@@ -29,7 +29,7 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.commands.registerCommand('ppmPreview.open', async () => {
             const editor = vscode.window.activeTextEditor;
-            if (editor && editor.document.uri.fsPath.endsWith('.ppm')) {
+            if (editor && /\.ppm$/i.test(editor.document.uri.path)) {
                 await vscode.commands.executeCommand(
                     'vscode.openWith',
                     editor.document.uri,
@@ -71,7 +71,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
             // the extension-host message bridge.
             localResourceRoots: [
                 this.context.extensionUri,
-                vscode.Uri.file(path.dirname(document.uri.fsPath))
+                document.uri.with({ path: path.posix.dirname(document.uri.path) })
             ]
         };
 
@@ -125,13 +125,19 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
         const watcher = vscode.workspace.createFileSystemWatcher(
             new vscode.RelativePattern(parent, path.posix.basename(document.uri.path))
         );
-        const changeSubscription = watcher.onDidChange(async () => {
-            await this.sendFileUri(webviewPanel.webview, document.uri);
-        });
-        const deleteSubscription = watcher.onDidDelete(() => watcher.dispose());
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let disposed = false;
+        const scheduleRefresh = () => {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => {
+                if (!disposed) void this.sendFileUri(webviewPanel.webview, document.uri);
+            }, 150);
+        };
+        const subscriptions = [watcher.onDidChange(scheduleRefresh), watcher.onDidCreate(scheduleRefresh), watcher.onDidDelete(scheduleRefresh)];
         webviewPanel.onDidDispose(() => {
-            changeSubscription.dispose();
-            deleteSubscription.dispose();
+            disposed = true;
+            if (timer) clearTimeout(timer);
+            subscriptions.forEach(subscription => subscription.dispose());
             watcher.dispose();
         });
     }
@@ -140,18 +146,24 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
         return this.context.globalState.get<Lang>(LANGUAGE_STORAGE_KEY) ?? 'zh';
     }
 
+    private readonly refreshVersions = new WeakMap<vscode.Webview, number>();
+
     private async sendFileUri(webview: vscode.Webview, uri: vscode.Uri): Promise<void> {
+        const version = (this.refreshVersions.get(webview) ?? 0) + 1;
+        this.refreshVersions.set(webview, version);
         try {
             const stat = await vscode.workspace.fs.stat(uri);
             if (stat.size > MAX_PPM_FILE_BYTES) {
                 throw new Error(`PPM files larger than ${MAX_PPM_FILE_BYTES / 1024 / 1024} MB are not supported`);
             }
+            if (this.refreshVersions.get(webview) !== version) return;
             webview.postMessage({
                 type: 'ppmUri',
                 uri: webview.asWebviewUri(uri).toString(),
                 fileName: path.basename(uri.fsPath)
             });
         } catch (err) {
+            if (this.refreshVersions.get(webview) !== version) return;
             webview.postMessage({
                 type: 'error',
                 message: `Failed to read file: ${err}`
@@ -168,7 +180,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
                 throw new Error(`PNG exports larger than ${MAX_PNG_EXPORT_BYTES / 1024 / 1024} MB are not supported`);
             }
             const pngUri = await vscode.window.showSaveDialog({
-                defaultUri: vscode.Uri.file(originalUri.fsPath.replace(/\.ppm$/i, '.png')),
+                defaultUri: originalUri.with({ path: originalUri.path.replace(/\.ppm$/i, '.png') }),
                 filters: { 'PNG Images': ['png'] },
                 title: 'Save as PNG'
             });
@@ -196,6 +208,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
         const scriptUri = webview.asWebviewUri(
             vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview', 'main.js')
         );
+        const workerUri = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview', 'worker.js'));
         const styleUri = webview.asWebviewUri(
             vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview', 'styles.css')
         );
@@ -207,7 +220,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- wasm-unsafe-eval permits WebAssembly compilation only. Do not replace it
          with unsafe-eval: that would also allow dynamically generated JavaScript. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}' ${webview.cspSource} 'wasm-unsafe-eval'; connect-src ${webview.cspSource}; img-src ${webview.cspSource} data: blob:;">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; style-src ${webview.cspSource}; script-src 'nonce-${nonce}' ${webview.cspSource} 'wasm-unsafe-eval'; connect-src ${webview.cspSource}; img-src ${webview.cspSource} data: blob:;">
     <link rel="stylesheet" href="${styleUri}">
     <title>PPM Preview</title>
 </head>
@@ -279,7 +292,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
         </footer>
         <div id="loading" data-i18n="loading">Loading PPM Preview...</div>
     </div>
-    <script nonce="${nonce}">window.__WASM_JS_URL__ = "${wasmJsUri}";</script>
+    <script nonce="${nonce}">window.__WASM_JS_URL__ = "${wasmJsUri}"; window.__WORKER_URL__ = "${workerUri}";</script>
     <script nonce="${nonce}" type="module" src="${scriptUri}"></script>
 </body>
 </html>`;

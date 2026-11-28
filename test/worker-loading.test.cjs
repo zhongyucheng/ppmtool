@@ -1,0 +1,30 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+test('worker transfers decoded pixels and frees WASM objects even on transfer failure', async () => {
+ for (const fail of [false,true]) {
+  let freed=0; const messages=[]; const pixels=new Uint8Array([1,2,3,255]);
+  const wasm={default:async()=>{},parse_ppm:()=>({width:1,height:1,ppm_type:'P6',max_val:255,take_pixels:()=>pixels,free(){freed++;}})};
+  const self={postMessage(data,transfer){if(fail && !data.error) throw Error('transfer failed'); messages.push({data,transfer});}};
+  let code=fs.readFileSync('src/webview/worker.ts','utf8').replace('import(/* webpackIgnore: true */ data.wasmUrl)','Promise.resolve(mockedWasm)');
+  vm.runInNewContext(ts.transpile(code),{self,mockedWasm:wasm,Uint8Array,fetch:async()=>({ok:true,headers:{get:()=>4},arrayBuffer:async()=>new ArrayBuffer(4)})});
+  await self.onmessage({data:{uri:'file',maxBytes:100}});
+  assert.equal(freed,1);
+  if(fail) assert.match(messages[0].data.error,/transfer failed/);
+  else {assert.equal(messages[0].data.width,1);assert.equal(messages[0].transfer[0],pixels.buffer);}
+ }
+});
+test('new parse cancels old worker, rejects pending promise and releases blob URLs',async()=>{
+ const source=fs.readFileSync('src/webview/main.ts','utf8');
+ const workers=[];let revoked=0;
+ const c={workerSource:'code',activeWorker:null,workerController:null,cancelParse:null,AbortController,Blob,URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){revoked++;}},Worker:class {constructor(){workers.push(this);}terminate(){this.stopped=true;}postMessage(){}},window:{__WASM_JS_URL__:'wasm'},MAX_PPM_FILE_BYTES:100};
+ vm.runInNewContext(ts.transpile(source.match(/async function parseInWorker\([^]*?\n\}/)[0]),c);
+ const first=vm.runInNewContext("parseInWorker('first')",c);
+ const rejected=assert.rejects(first,/Cancelled/);
+ const second=vm.runInNewContext("parseInWorker('second')",c);
+ workers[1].onmessage({data:{width:1}});
+ await rejected;assert.equal((await second).width,1);assert.equal(workers[0].stopped,true);assert.equal(revoked,2);
+});
+

@@ -31,7 +31,7 @@ const translations: Record<Lang, Record<string, string>> = {
         height: 'Height:',
         scale: 'Scale:',
         mousePixel: 'Mouse Pixel',
-        reset: 'Fit', lock: 'Lock pixel', unlock: 'Unlock pixel',
+        exportFailed: 'PNG export failed or exceeds 128 MiB', reset: 'Fit', lock: 'Lock pixel', unlock: 'Unlock pixel',
         copyToClipboard: 'Copy to Clipboard',
         saveAsPng: 'Save as PNG',
         loading: 'Loading PPM Preview...',
@@ -67,7 +67,7 @@ const translations: Record<Lang, Record<string, string>> = {
         height: '高度:',
         scale: '缩放:',
         mousePixel: '像素坐标',
-        reset: '适应窗口', lock: '锁定像素', unlock: '解锁像素',
+        exportFailed: 'PNG 导出失败或超过 128 MiB', reset: '适应窗口', lock: '锁定像素', unlock: '解锁像素',
         copyToClipboard: '复制到剪贴板',
         saveAsPng: '保存为 PNG',
         loading: '正在加载 PPM 预览...',
@@ -128,7 +128,10 @@ let mouseY = -1;
 let selectedPixel: { x: number; y: number } | null = null;
 let pixelLocked = false;
 let needsRender = false;
-let wasmModule: any = null;
+let activeWorker: Worker | null = null;
+let workerController: AbortController | null = null;
+let cancelParse: (() => void) | null = null;
+let workerSource: string | null = null;
 let loadVersion = 0;
 const MAX_PPM_FILE_BYTES = 256 * 1024 * 1024;
 
@@ -183,6 +186,10 @@ async function init() {
                 showToast(t('coordinateSaveError'));
                 break;
             case 'error':
+                ++loadVersion;
+                cancelParse?.();
+                workerController?.abort();
+                loadingEl.classList.remove('hidden');
                 loadingEl.textContent = `Error: ${message.message}`;
                 break;
         }
@@ -233,41 +240,12 @@ async function handlePpmUri(uri: string, fileName: string) {
     setPipelineLoaded(false);
 
     try {
-        const [ppmWasm, response] = await Promise.all([
-            loadWasm(),
-            fetch(uri)
-        ]);
-        if (!response.ok) {
-            throw new Error(`Failed to read file: ${response.status}`);
-        }
-        const contentLength = Number(response.headers.get('content-length') ?? 0);
-        if (contentLength > MAX_PPM_FILE_BYTES) {
-            throw new Error(`PPM files larger than ${MAX_PPM_FILE_BYTES / 1024 / 1024} MB are not supported`);
-        }
-        const fileBytes = await response.arrayBuffer();
-        if (requestVersion !== loadVersion) return;
-        if (fileBytes.byteLength > MAX_PPM_FILE_BYTES) {
-            throw new Error(`PPM files larger than ${MAX_PPM_FILE_BYTES / 1024 / 1024} MB are not supported`);
-        }
-        const ppmImage = ppmWasm.parse_ppm(new Uint8Array(fileBytes));
-        // New bindings transfer the parser-owned buffer instead of cloning it.
-        // Keep the getter fallback for users with an older packaged WASM.
-        const rawPixels = (typeof ppmImage.take_pixels === 'function'
-            ? ppmImage.take_pixels()
-            : ppmImage.pixels) as Uint8Array;
-        const pixels = new Uint8ClampedArray(rawPixels.buffer as ArrayBuffer, rawPixels.byteOffset, rawPixels.byteLength);
-
+        const parsed = await parseInWorker(uri);
         if (requestVersion !== loadVersion) return;
         const hadImage = imageData !== null;
-        imageData = {
-            width: ppmImage.width,
-            height: ppmImage.height,
-            pixels,
-            ppmType: ppmImage.ppm_type,
-            maxVal: ppmImage.max_val
-        };
+        const pixels = new Uint8ClampedArray(parsed.pixels.buffer as ArrayBuffer, parsed.pixels.byteOffset, parsed.pixels.byteLength);
+        imageData = { ...parsed, pixels };
 
-        ppmImage.free();
         offscreenCanvas = document.createElement('canvas');
         offscreenCanvas.width = imageData.width;
         offscreenCanvas.height = imageData.height;
@@ -294,15 +272,42 @@ async function handlePpmUri(uri: string, fileName: string) {
     }
 }
 
-async function loadWasm(): Promise<any> {
-    if (wasmModule) return wasmModule;
-    const wasmUrl = (window as any).__WASM_JS_URL__;
-    if (!wasmUrl) throw new Error('WASM module URL not available');
-    const ppmWasm = await import(/* webpackIgnore: true */ wasmUrl);
-    await ppmWasm.default();
-    wasmModule = ppmWasm;
-    return wasmModule;
+async function parseInWorker(uri: string): Promise<PpmImageData> {
+    cancelParse?.();
+    activeWorker?.terminate();
+    workerController?.abort();
+    const controller = new AbortController();
+    workerController = controller;
+    if (!workerSource) {
+        const response = await fetch((window as any).__WORKER_URL__, { signal: controller.signal });
+        if (!response.ok) throw new Error(`Worker load failed: ${response.status}`);
+        workerSource = await response.text();
+    }
+    if (controller.signal.aborted) throw new Error('Cancelled');
+    const blobUrl = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+    return new Promise((resolve, reject) => {
+        const worker = new Worker(blobUrl, { type: 'module' });
+        activeWorker = worker;
+        const cleanup = () => {
+            worker.terminate();
+            URL.revokeObjectURL(blobUrl);
+            if (activeWorker === worker) { activeWorker = null; cancelParse = null; }
+        };
+        cancelParse = () => { cleanup(); reject(new Error('Cancelled')); };
+        worker.onmessage = ({ data }) => {
+            cleanup();
+            if (data.error) reject(new Error(data.error));
+            else resolve(data);
+        };
+        worker.onerror = (event) => { cleanup(); reject(new Error(event.message)); };
+        worker.postMessage({ uri, wasmUrl: (window as any).__WASM_JS_URL__, maxBytes: MAX_PPM_FILE_BYTES });
+    });
 }
+
+window.addEventListener('pagehide', () => {
+    cancelParse?.();
+    workerController?.abort();
+});
 
 // ===== Zoom & Fit =====
 function fitImageToView() {
@@ -652,9 +657,16 @@ function setupPanelControls(vscode: any) {
     // Save as PNG
     document.getElementById('btn-save')!.addEventListener('click', () => {
         if (!offscreenCanvas) return;
-        const dataUrl = offscreenCanvas.toDataURL('image/png');
-        const base64 = dataUrl.split(',')[1];
-        vscode.postMessage({ type: 'savePng', data: base64 });
+        offscreenCanvas.toBlob(async (blob) => {
+            if (!blob || blob.size > 128 * 1024 * 1024) { showToast(t('exportFailed')); return; }
+            try {
+                // VS Code's JSON message bridge needs a string; avoid one huge data URL.
+                const reader = new FileReader();
+                reader.onload = () => vscode.postMessage({ type: 'savePng', data: String(reader.result).split(',')[1] });
+                reader.onerror = () => showToast(t('exportFailed'));
+                reader.readAsDataURL(blob);
+            } catch { showToast(t('exportFailed')); }
+        }, 'image/png');
     });
 }
 
