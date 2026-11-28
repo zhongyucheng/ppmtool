@@ -31,7 +31,7 @@ const translations: Record<Lang, Record<string, string>> = {
         height: 'Height:',
         scale: 'Scale:',
         mousePixel: 'Mouse Pixel',
-        reset: 'Reset',
+        reset: 'Fit', lock: 'Lock pixel', unlock: 'Unlock pixel',
         copyToClipboard: 'Copy to Clipboard',
         saveAsPng: 'Save as PNG',
         loading: 'Loading PPM Preview...',
@@ -67,7 +67,7 @@ const translations: Record<Lang, Record<string, string>> = {
         height: '高度:',
         scale: '缩放:',
         mousePixel: '像素坐标',
-        reset: '重置',
+        reset: '适应窗口', lock: '锁定像素', unlock: '解锁像素',
         copyToClipboard: '复制到剪贴板',
         saveAsPng: '保存为 PNG',
         loading: '正在加载 PPM 预览...',
@@ -126,6 +126,7 @@ let dragOffsetY = 0;
 let mouseX = -1;
 let mouseY = -1;
 let selectedPixel: { x: number; y: number } | null = null;
+let pixelLocked = false;
 let needsRender = false;
 let wasmModule: any = null;
 let loadVersion = 0;
@@ -230,8 +231,7 @@ async function handlePpmUri(uri: string, fileName: string) {
     loadingEl.textContent = t('loading');
     loadingEl.classList.remove('hidden');
     setPipelineLoaded(false);
-    selectedPixel = null;
-    updatePixelInfo(-1, -1);
+
     try {
         const [ppmWasm, response] = await Promise.all([
             loadWasm(),
@@ -258,6 +258,7 @@ async function handlePpmUri(uri: string, fileName: string) {
         const pixels = new Uint8ClampedArray(rawPixels.buffer as ArrayBuffer, rawPixels.byteOffset, rawPixels.byteLength);
 
         if (requestVersion !== loadVersion) return;
+        const hadImage = imageData !== null;
         imageData = {
             width: ppmImage.width,
             height: ppmImage.height,
@@ -266,6 +267,7 @@ async function handlePpmUri(uri: string, fileName: string) {
             maxVal: ppmImage.max_val
         };
 
+        ppmImage.free();
         offscreenCanvas = document.createElement('canvas');
         offscreenCanvas.width = imageData.width;
         offscreenCanvas.height = imageData.height;
@@ -275,11 +277,18 @@ async function handlePpmUri(uri: string, fileName: string) {
         infoType.textContent = imageData.ppmType;
         infoWidth.textContent = `${imageData.width}px`;
         infoHeight.textContent = `${imageData.height}px`;
-        fitImageToView();
+        if (!hadImage) fitImageToView();
+        if (selectedPixel && (selectedPixel.x >= imageData.width || selectedPixel.y >= imageData.height)) {
+            selectedPixel = null;
+            pixelLocked = false;
+        }
+        updatePixelInfo(-1, -1, selectedPixel);
+        updateLockButton();
         loadingEl.classList.add('hidden');
         setPipelineLoaded(true);
         requestRender();
     } catch (err: any) {
+        if (requestVersion !== loadVersion) return;
         loadingEl.textContent = `Error: ${err.message || err}`;
         console.error('PPM Parse Error:', err);
     }
@@ -328,7 +337,12 @@ function render() {
     ctx.drawImage(offscreenCanvas, offsetX, offsetY, imageData.width * scale, imageData.height * scale);
     ctx.restore();
 
-    if (mouseX >= 0 && mouseY >= 0) {
+    if (pixelLocked && selectedPixel) {
+        ctx.strokeStyle = '#ffcc00';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(offsetX + selectedPixel.x * scale, offsetY + selectedPixel.y * scale, Math.max(scale, 3), Math.max(scale, 3));
+    }
+    if (!pixelLocked && mouseX >= 0 && mouseY >= 0) {
         drawCrosshair();
     }
 }
@@ -370,8 +384,8 @@ function screenToImage(sx: number, sy: number): { x: number; y: number } | null 
     return null;
 }
 
-function updatePixelInfo(sx: number, sy: number) {
-    const pos = screenToImage(sx, sy);
+function updatePixelInfo(sx: number, sy: number, retained?: { x: number; y: number } | null) {
+    const pos = retained !== undefined ? retained : pixelLocked ? selectedPixel : screenToImage(sx, sy);
     selectedPixel = pos;
     if (pos && imageData) {
         const idx = (pos.y * imageData.width + pos.x) * 4;
@@ -483,7 +497,11 @@ function setupCanvasEvents() {
         requestRender();
     });
 
-    canvas.addEventListener('mouseup', () => {
+    canvas.addEventListener('mouseup', (e) => {
+        if (e.button === 0 && isDragging && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) < 4) {
+            const rect = canvas.getBoundingClientRect();
+            togglePixelLock(e.clientX - rect.left, e.clientY - rect.top);
+        }
         isDragging = false;
     });
 
@@ -543,8 +561,43 @@ function setupCanvasEvents() {
     });
 }
 
+function updateLockButton() {
+    const button = document.getElementById('btn-lock')!;
+    button.setAttribute('data-i18n', pixelLocked ? 'unlock' : 'lock');
+    button.textContent = t(pixelLocked ? 'unlock' : 'lock');
+    button.setAttribute('aria-pressed', String(pixelLocked));
+}
+
+function togglePixelLock(sx: number, sy: number) {
+    if (pixelLocked) {
+        pixelLocked = false;
+    } else {
+        updatePixelInfo(sx, sy);
+        if (!selectedPixel) return;
+        pixelLocked = true;
+    }
+    updateLockButton();
+    requestRender();
+}
+
 // ===== Panel Controls =====
 function setupPanelControls(vscode: any) {
+    document.getElementById('btn-lock')!.addEventListener('click', () => {
+        if (!selectedPixel) { showToast(t('noPixelSelected')); return; }
+        pixelLocked = !pixelLocked;
+        updateLockButton();
+        requestRender();
+    });
+    document.getElementById('btn-actual-size')!.addEventListener('click', () => {
+        if (!imageData) return;
+        const cx = canvas.width / 2;
+        const cy = canvas.height / 2;
+        offsetX = cx - (cx - offsetX) / scale;
+        offsetY = cy - (cy - offsetY) / scale;
+        scale = 1;
+        updateScaleDisplay();
+        requestRender();
+    });
     document.getElementById('btn-zoom-in')!.addEventListener('click', () => {
         if (!imageData) return;
         const cx = canvas.width / 2;

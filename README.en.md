@@ -103,3 +103,10 @@ npm run package
 ## License
 
 [MIT](LICENSE)
+
+### Preview interaction updates
+
+- 100% restores actual size around the viewport center; Fit recenters the image.
+- Click the image to lock a pixel; click again or use Unlock pixel to release it. Dragging still pans.
+- File refresh retains zoom, pan and sample position, updating the sampled color. Samples outside new dimensions are cleared and unlocked.
+- All Maxval ranges are normalized to 8-bit display; zero dimensions and samples exceeding Maxval are rejected.

@@ -104,6 +104,10 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
         .parse()
         .map_err(|e| format!("Invalid max value: {}", e))?;
 
+    if width == 0 || height == 0 {
+        return Err("Image dimensions must be positive".to_string());
+    }
+
     if max_val == 0 || max_val > 65535 {
         return Err(format!("Invalid max value: {}", max_val));
     }
@@ -149,9 +153,12 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
                 let r = remaining[i * 3];
                 let g = remaining[i * 3 + 1];
                 let b = remaining[i * 3 + 2];
-                pixels.push(r);
-                pixels.push(g);
-                pixels.push(b);
+                if u32::from(r.max(g).max(b)) > max_val {
+                    return Err("Pixel value exceeds max_val".to_string());
+                }
+                pixels.push((r as u32 * 255 / max_val) as u8);
+                pixels.push((g as u32 * 255 / max_val) as u8);
+                pixels.push((b as u32 * 255 / max_val) as u8);
                 pixels.push(255); // alpha
             }
         } else {
@@ -168,6 +175,9 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
                 let r = u16::from_be_bytes([remaining[i * 6], remaining[i * 6 + 1]]);
                 let g = u16::from_be_bytes([remaining[i * 6 + 2], remaining[i * 6 + 3]]);
                 let b = u16::from_be_bytes([remaining[i * 6 + 4], remaining[i * 6 + 5]]);
+                if u32::from(r.max(g).max(b)) > max_val {
+                    return Err("Pixel value exceeds max_val".to_string());
+                }
                 pixels.push((r as f64 / max_val as f64 * 255.0) as u8);
                 pixels.push((g as f64 / max_val as f64 * 255.0) as u8);
                 pixels.push((b as f64 / max_val as f64 * 255.0) as u8);
@@ -193,9 +203,9 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
             }
 
             if max_val <= 255 {
-                pixels.push(r as u8);
-                pixels.push(g as u8);
-                pixels.push(b as u8);
+                pixels.push((r * 255 / max_val) as u8);
+                pixels.push((g * 255 / max_val) as u8);
+                pixels.push((b * 255 / max_val) as u8);
             } else {
                 pixels.push((r as f64 / max_val as f64 * 255.0) as u8);
                 pixels.push((g as f64 / max_val as f64 * 255.0) as u8);
@@ -495,6 +505,23 @@ mod tests {
         match parse_ppm_inner(data) {
             Err(error) => assert!(error.contains("too many pixels")),
             Ok(_) => panic!("oversized image must be rejected"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::*;
+    #[test]
+    fn scales_small_maxval_in_both_formats() {
+        for data in [b"P3\n1 1\n100\n100 50 0".as_slice(), b"P6\n1 1\n100\n\x64\x32\x00".as_slice()] {
+            assert_eq!(parse_ppm_inner(data).unwrap().pixels, vec![255,127,0,255]);
+        }
+    }
+    #[test]
+    fn rejects_invalid_dimensions_and_samples() {
+        for data in [b"P3\n0 1\n255\n".as_slice(), b"P6\n1 0\n255\n".as_slice(), b"P6\n1 1\n100\n\x65\x00\x00".as_slice(), b"P6\n1 1\n256\n\x01\x01\x00\x00\x00\x00".as_slice(), b"P3\n1 1\n255\n1 2".as_slice()] {
+            assert!(parse_ppm_inner(data).is_err());
         }
     }
 }

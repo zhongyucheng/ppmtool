@@ -225,6 +225,8 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
                     <button id="btn-zoom-out" aria-label="Zoom out">−</button>
                     <output id="info-scale" aria-label="Scale">-</output>
                     <button id="btn-zoom-in" aria-label="Zoom in">+</button>
+                    <button id="btn-actual-size">100%</button>
+                    <button id="btn-lock" data-i18n="lock" aria-pressed="false">锁定像素</button>
                     <button id="btn-reset" data-i18n="reset">重置</button>
                     <button id="btn-copy" data-i18n="copyShort">复制像素</button>
                     <button id="btn-save" data-i18n="saveShort">导出 PNG</button>
