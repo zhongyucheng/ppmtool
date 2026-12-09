@@ -5,6 +5,12 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      # Keep the compiler on the tested major until the build/test harness migrates.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      # VS Code API types are updated manually alongside the supported engine floor.
+      - dependency-name: '@types/vscode'
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
