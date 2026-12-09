@@ -1,0 +1,23 @@
+name: Bug report
+description: Report a PPM preview, decoding, refresh, or export problem.
+title: "[Bug] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: State the actual and expected behavior and how to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include extension and VS Code versions, Windows/Linux, and whether this is local, WSL or Remote SSH.
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: PPM format and sample
+      description: Include P3/P6, dimensions and Maxval. Share only synthetic or redacted public samples.

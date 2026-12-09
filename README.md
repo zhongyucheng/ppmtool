@@ -115,3 +115,9 @@ python test/check-vsix.py ppm-preview.vsix
 ### 加载与文件更新
 
 解析在独立 Web Worker 中完成，新的加载会取消旧请求并终止旧 Worker。刷新失败时会明确标记上一帧，并暂停复制、导出，直到加载成功。文件变化事件合并为 150 ms 延迟刷新，删除后重建仍会触发加载。PNG 使用异步 Blob 编码，经 VS Code JSON 消息桥传输时仍使用 Base64。文件访问和默认导出路径保留原 URI 的 scheme 与 authority；SSH、WSL 和虚拟文件系统仍需实际环境验证。
+
+## GitHub 自动化与安装包
+
+- [Actions](https://github.com/zhongyucheng/ppmtool/actions) 在 PR、推送 `main` 及手动运行时执行 Windows / Ubuntu 测试和 VSIX 检查。打开一次成功运行，下载 `ppm-preview-vsix` 测试包。此类产物保留 14 天，不是正式发布。
+- [Releases](https://github.com/zhongyucheng/ppmtool/releases) 提供正式 VSIX 和 `SHA256SUMS.txt`。下载后可用 `code --install-extension ppm-preview-<版本>.vsix` 安装；Windows 用 `Get-FileHash <文件> -Algorithm SHA256` 核对校验值，Linux 可运行 `sha256sum -c SHA256SUMS.txt`。
+- 维护者先在 `main` 更新 `package.json` 和 `package-lock.json` 的版本，再推送同版本的 `vX.Y.Z` 标签。只有标签来自 `main` 且两套测试通过才会发布。不会自动上传到 VS Code Marketplace。

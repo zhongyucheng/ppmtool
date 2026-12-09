@@ -1,19 +1,39 @@
 name: Verify extension package
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   verify:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
+      - name: Validate release tag
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
       - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown
       - run: rustup override set 1.95.0
       - run: cargo install wasm-pack --locked --version 0.14.0
@@ -25,3 +45,50 @@ jobs:
         with:
           python-version: '3.x'
       - run: python test/check-vsix.py ppm-preview.vsix
+      - run: node test/smoke-built-wasm.mjs
+      - name: Stage verified VSIX and checksum
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir release-assets
+          version="$(node -p 'require("./package.json").version')"
+          file="ppm-preview-$version.vsix"
+          cp ppm-preview.vsix "release-assets/$file"
+          cd release-assets
+          sha256sum "$file" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Upload tested VSIX and checksum
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ppm-preview-vsix
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ppm-preview-vsix
+          path: release-assets
+      - name: Publish verified VSIX to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          file="$(awk 'NR == 1 { print $2 }' SHA256SUMS.txt)"
+          [[ "$file" == "ppm-preview-$(printf '%s' "$GITHUB_REF_NAME" | cut -c2-).vsix" ]]
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag --generate-notes --title "$GITHUB_REF_NAME" \
+            "$file" SHA256SUMS.txt
