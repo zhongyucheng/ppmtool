@@ -208,8 +208,8 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
         const nonce = getNonce();
 
         // Get URIs for webview resources
-        const wasmJsUri = webview.asWebviewUri(
-            vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'pkg', 'ppm_parser.js')
+        const wasmBinaryUri = webview.asWebviewUri(
+            vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'pkg', 'ppm_parser_bg.wasm')
         );
         const scriptUri = webview.asWebviewUri(
             vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview', 'main.js')
@@ -298,7 +298,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
         </footer>
         <div id="loading" data-i18n="loading">Loading PPM Preview...</div>
     </div>
-    <script nonce="${nonce}">window.__WASM_JS_URL__ = "${wasmJsUri}"; window.__WORKER_URL__ = "${workerUri}";</script>
+    <script nonce="${nonce}">window.__WASM_BINARY_URL__ = "${wasmBinaryUri}"; window.__WORKER_URL__ = "${workerUri}";</script>
     <script nonce="${nonce}" type="module" src="${scriptUri}"></script>
 </body>
 </html>`;

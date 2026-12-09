@@ -111,3 +111,5 @@ python test/check-vsix.py ppm-preview.vsix
 - Click the image to lock a pixel; click again or use Unlock pixel to release it. Dragging still pans.
 - File refresh retains zoom, pan and sample position, updating the sampled color. Samples outside new dimensions are cleared and unlocked.
 - All Maxval ranges are normalized to 8-bit display; zero dimensions and samples exceeding Maxval are rejected.
+
+During a failed refresh, the viewer labels the previous frame and disables copy and export until a fresh image is loaded.

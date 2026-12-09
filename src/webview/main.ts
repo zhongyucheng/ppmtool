@@ -142,6 +142,7 @@ let activeWorker: Worker | null = null;
 let workerController: AbortController | null = null;
 let cancelParse: (() => void) | null = null;
 let workerSource: string | null = null;
+let wasmBytes: ArrayBuffer | null = null;
 let loadVersion = 0;
 const MAX_PPM_FILE_BYTES = 256 * 1024 * 1024;
 
@@ -333,10 +334,29 @@ async function parseInWorker(uri: string): Promise<PpmImageData> {
         if (!response.ok) throw new Error(`Worker load failed: ${response.status}`);
         workerSource = await response.text();
     }
+    // VS Code serves webview resources through its service worker. Fetch them
+    // from the webview itself, not from the blob worker.
+    const read = async (url: string, isImage: boolean): Promise<ArrayBuffer> => {
+        const response = await fetch(url, { signal: controller.signal, cache: isImage ? 'no-store' : 'default' });
+        if (!response.ok) throw Object.assign(new Error(`Failed to read ${isImage ? 'file' : 'WASM'}: ${response.status}`), {
+            retryable: isImage && (response.status === 404 || response.status === 503),
+        });
+        if (isImage && Number(response.headers.get('content-length')) > MAX_PPM_FILE_BYTES) throw new Error('PPM file exceeds size limit');
+        const bytes = await response.arrayBuffer();
+        if (isImage && bytes.byteLength > MAX_PPM_FILE_BYTES) throw new Error('PPM file exceeds size limit');
+        return bytes;
+    };
+    const [bytes, binary] = await Promise.all([
+        read(uri, true),
+        wasmBytes ?? read((window as any).__WASM_BINARY_URL__, false),
+    ]);
     if (controller.signal.aborted) throw new Error('Cancelled');
+    wasmBytes = binary;
     const blobUrl = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
     return new Promise((resolve, reject) => {
-        const worker = new Worker(blobUrl, { type: 'module' });
+        let worker: Worker;
+        try { worker = new Worker(blobUrl, { type: 'module' }); }
+        catch (error) { URL.revokeObjectURL(blobUrl); reject(error); return; }
         activeWorker = worker;
         const cleanup = () => {
             worker.terminate();
@@ -350,7 +370,8 @@ async function parseInWorker(uri: string): Promise<PpmImageData> {
             else resolve(data);
         };
         worker.onerror = (event) => { cleanup(); reject(new Error(event.message)); };
-        worker.postMessage({ uri, wasmUrl: (window as any).__WASM_JS_URL__, maxBytes: MAX_PPM_FILE_BYTES });
+        try { worker.postMessage({ bytes, wasmBytes }, [bytes]); }
+        catch (error) { cleanup(); reject(error); }
     });
 }
 

@@ -70,6 +70,8 @@ module.exports = (env = {}, argv = {}) => {
       extensions: ['.ts', '.js']
     },
     module: {
+      // The webview passes WASM bytes explicitly; do not emit an inferred URL from the generated binding.
+      parser: { javascript: { url: false } },
       rules: [
         {
           test: /\.ts$/,

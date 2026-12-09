@@ -114,4 +114,4 @@ python test/check-vsix.py ppm-preview.vsix
 
 ### 加载与文件更新
 
-解析在独立 Web Worker 中完成，新的加载会终止旧 Worker。文件变化事件合并为 150 ms 延迟刷新，删除后重建仍会触发加载。PNG 使用异步 Blob 编码，经 VS Code JSON 消息桥传输时仍使用 Base64。文件访问和默认导出路径保留原 URI 的 scheme 与 authority；SSH、WSL 和虚拟文件系统仍需实际环境验证。
+解析在独立 Web Worker 中完成，新的加载会取消旧请求并终止旧 Worker。刷新失败时会明确标记上一帧，并暂停复制、导出，直到加载成功。文件变化事件合并为 150 ms 延迟刷新，删除后重建仍会触发加载。PNG 使用异步 Blob 编码，经 VS Code JSON 消息桥传输时仍使用 Base64。文件访问和默认导出路径保留原 URI 的 scheme 与 authority；SSH、WSL 和虚拟文件系统仍需实际环境验证。
