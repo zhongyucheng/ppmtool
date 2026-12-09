@@ -10,3 +10,6 @@ webpack.config.js
 **/*.ts
 !dist/**
 *.canvas.tsx
+
+pkg/**
+test/**

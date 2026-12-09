@@ -88,17 +88,18 @@ Expand **Details** and select **中文** or **EN** to switch languages. The sele
 
 ## Development and build
 
-Node.js, npm, and VS Code 1.100 or later are required. Rust and `wasm-pack` are also required to rebuild the parser.
+Use Node.js 24 LTS (or a compatible Node.js version), npm, and VS Code 1.100 or later. Builds require Rust with the `wasm32-unknown-unknown` target and `wasm-pack`. CI uses Rust 1.95.0 and wasm-pack 0.14.0.
 
 ```bash
-npm install
+npm ci
 npm run build:wasm
 npm run compile
-node --test test/*.test.cjs
-npm run package
+node --test "test/*.test.cjs"
+npx --yes @vscode/vsce@4.1.1 package --out ppm-preview.vsix
+python test/check-vsix.py ppm-preview.vsix
 ```
 
-`npm run compile` builds development assets, and `npm run package` builds production assets. Creating a VSIX installer requires the VS Code extension packaging tool separately.
+`npm run compile` builds development assets; generate WASM first. Both `npm run package` and VSIX packaging rebuild WASM and fail if a runtime asset is missing.
 
 ## License
 

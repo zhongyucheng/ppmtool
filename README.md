@@ -88,17 +88,18 @@ PPM Image Preview 是一款 VS Code 图像预览扩展，使用 Rust 和 WebAsse
 
 ## 开发与构建
 
-需要 Node.js、npm 和 VS Code 1.100 或更新版本。重新编译解析器需要 Rust 和 `wasm-pack`。
+需要 Node.js 24 LTS（或符合依赖要求的 Node.js 版本）、npm 和 VS Code 1.100 或更新版本。构建需要 Rust、`wasm32-unknown-unknown` 目标和 `wasm-pack`。CI 使用 Rust 1.95.0 和 wasm-pack 0.14.0。
 
 ```bash
-npm install
+npm ci
 npm run build:wasm
 npm run compile
-node --test test/*.test.cjs
-npm run package
+node --test "test/*.test.cjs"
+npx --yes @vscode/vsce@4.1.1 package --out ppm-preview.vsix
+python test/check-vsix.py ppm-preview.vsix
 ```
 
-`npm run compile` 构建开发资源，`npm run package` 构建生产资源。生成 VSIX 安装包需要另行使用 VS Code 扩展打包工具。
+`npm run compile` 构建开发资源，首次运行前需先生成 WASM。`npm run package` 和 VSIX 打包会自动重建 WASM；缺少运行时文件时构建报错。
 
 ## 许可证
 

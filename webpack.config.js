@@ -42,7 +42,8 @@ module.exports = (env = {}, argv = {}) => {
       new CopyWebpackPlugin({
         patterns: [
           { from: 'src/webview/styles.css', to: 'webview/styles.css' },
-          { from: 'pkg', to: 'pkg', noErrorOnMissing: true }
+          { from: 'pkg/ppm_parser.js', to: 'pkg/ppm_parser.js' },
+          { from: 'pkg/ppm_parser_bg.wasm', to: 'pkg/ppm_parser_bg.wasm' }
         ]
       })
     ],
