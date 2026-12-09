@@ -127,15 +127,20 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
         );
         let timer: ReturnType<typeof setTimeout> | undefined;
         let disposed = false;
+        const webview = webviewPanel.webview;
         const scheduleRefresh = () => {
+            this.refreshVersions.set(webview, (this.refreshVersions.get(webview) ?? 0) + 1);
+            if (!timer) void webview.postMessage({ type: 'fileChanging' });
             if (timer) clearTimeout(timer);
             timer = setTimeout(() => {
-                if (!disposed) void this.sendFileUri(webviewPanel.webview, document.uri);
+                timer = undefined;
+                if (!disposed) void this.sendFileUri(webview, document.uri);
             }, 150);
         };
         const subscriptions = [watcher.onDidChange(scheduleRefresh), watcher.onDidCreate(scheduleRefresh), watcher.onDidDelete(scheduleRefresh)];
         webviewPanel.onDidDispose(() => {
             disposed = true;
+            this.refreshVersions.delete(webview);
             if (timer) clearTimeout(timer);
             subscriptions.forEach(subscription => subscription.dispose());
             watcher.dispose();
@@ -157,16 +162,17 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
                 throw new Error(`PPM files larger than ${MAX_PPM_FILE_BYTES / 1024 / 1024} MB are not supported`);
             }
             if (this.refreshVersions.get(webview) !== version) return;
-            webview.postMessage({
+            void webview.postMessage({
                 type: 'ppmUri',
                 uri: webview.asWebviewUri(uri).toString(),
                 fileName: path.basename(uri.fsPath)
             });
         } catch (err) {
             if (this.refreshVersions.get(webview) !== version) return;
-            webview.postMessage({
+            void webview.postMessage({
                 type: 'error',
-                message: `Failed to read file: ${err}`
+                message: `Failed to read file: ${err}`,
+                reason: err instanceof vscode.FileSystemError && err.code === 'FileNotFound' ? 'missing' : 'read',
             });
         }
     }

@@ -28,3 +28,23 @@ test('new parse cancels old worker, rejects pending promise and releases blob UR
  await rejected;assert.equal((await second).width,1);assert.equal(workers[0].stopped,true);assert.equal(revoked,2);
 });
 
+test('worker marks a short raster as retryable, but not an invalid format', async () => {
+    const code = fs.readFileSync('src/webview/worker.ts', 'utf8')
+        .replace('import(/* webpackIgnore: true */ data.wasmUrl)', 'Promise.resolve(mockedWasm)');
+    for (const [error, expected] of [
+        ['Insufficient binary data: expected 3, got 1', true],
+        ['Invalid pixel value: cannot parse integer from empty string', true],
+        ['Unsupported PPM format: P5', false],
+    ]) {
+        const messages = [];
+        const mockedWasm = { default: async () => {}, parse_ppm() { throw error; } };
+        const self = { postMessage(message) { messages.push(message); } };
+        vm.runInNewContext(ts.transpile(code), {
+            self, mockedWasm, Uint8Array,
+            fetch: async () => ({ ok: true, headers: { get: () => 4 }, arrayBuffer: async () => new ArrayBuffer(4) }),
+        });
+        await self.onmessage({ data: { uri: 'file', maxBytes: 100 } });
+        assert.equal(messages[0].retryable, expected, error);
+    }
+});
+

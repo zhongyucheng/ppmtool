@@ -35,6 +35,10 @@ const translations: Record<Lang, Record<string, string>> = {
         copyToClipboard: 'Copy to Clipboard',
         saveAsPng: 'Save as PNG',
         loading: 'Loading PPM Preview...',
+        refreshingPrevious: 'Refreshing… showing the previous frame',
+        previousFrameError: 'Refresh failed; showing the previous frame',
+        imageLoadError: 'Could not load the image',
+        fileMissing: 'File no longer exists',
         modelLoaded: 'Model loaded',
         scaleLabel: 'Scale',
         magnifiedPreview: 'Pixel preview',
@@ -71,6 +75,10 @@ const translations: Record<Lang, Record<string, string>> = {
         copyToClipboard: '复制到剪贴板',
         saveAsPng: '保存为 PNG',
         loading: '正在加载 PPM 预览...',
+        refreshingPrevious: '正在刷新… 当前显示上一帧',
+        previousFrameError: '刷新失败，当前显示上一帧',
+        imageLoadError: '无法加载图像',
+        fileMissing: '文件已不存在',
         modelLoaded: '模型已加载',
         scaleLabel: '缩放',
         magnifiedPreview: '像素放大预览',
@@ -99,7 +107,9 @@ function t(key: string): string {
 function applyTranslations() {
     document.querySelectorAll('[data-i18n]').forEach(el => {
         const key = el.getAttribute('data-i18n')!;
-        el.textContent = t(key);
+        const detail = el.getAttribute('data-error-detail');
+        const detailKey = el.getAttribute('data-error-key');
+        el.textContent = t(key) + (detailKey ? `: ${t(detailKey)}` : detail ? `: ${detail}` : '');
     });
 }
 
@@ -155,7 +165,6 @@ const pipelineStatus = document.getElementById('pipeline-status')!;
 
 // Offscreen canvas for pre-rendered image
 let offscreenCanvas: HTMLCanvasElement | null = null;
-let offscreenCtx: CanvasRenderingContext2D | null = null;
 
 // ===== Initialize =====
 async function init() {
@@ -173,6 +182,9 @@ async function init() {
             case 'ppmUri':
                 void handlePpmUri(message.uri, message.fileName);
                 break;
+            case 'fileChanging':
+                invalidateImage();
+                break;
             case 'language':
                 if (message.language === 'zh' || message.language === 'en') {
                     setLanguage(message.language);
@@ -186,11 +198,8 @@ async function init() {
                 showToast(t('coordinateSaveError'));
                 break;
             case 'error':
-                ++loadVersion;
-                cancelParse?.();
-                workerController?.abort();
-                loadingEl.classList.remove('hidden');
-                loadingEl.textContent = `Error: ${message.message}`;
+                invalidateImage();
+                setLoadState('error', message.message, message.reason === 'missing' ? 'fileMissing' : undefined);
                 break;
         }
     });
@@ -217,6 +226,7 @@ async function init() {
     }
     setLanguage(currentLang);
     applyCoordinateSettings(vscode.getState()?.coordinates);
+    setLoadState('loading');
 
     // Start render loop
     requestRender();
@@ -233,24 +243,66 @@ function resizeCanvas() {
 }
 
 // ===== PPM Loading =====
+function setLoadState(state: 'loading' | 'loaded' | 'error', detail = '', detailKey = '') {
+    const loaded = state === 'loaded';
+    const key = state === 'loading' ? (imageData ? 'refreshingPrevious' : 'loading')
+        : state === 'error' ? (imageData ? 'previousFrameError' : 'imageLoadError') : 'pipelineLoaded';
+    loadingEl.setAttribute('data-i18n', key);
+    loadingEl.setAttribute('data-error-detail', detail);
+    loadingEl.setAttribute('data-error-key', detailKey);
+    loadingEl.textContent = t(key) + (detailKey ? `: ${t(detailKey)}` : detail ? `: ${detail}` : '');
+    if (loaded) loadingEl.classList.add('hidden');
+    else loadingEl.classList.remove('hidden');
+    (document.getElementById('btn-copy') as HTMLButtonElement).disabled = !loaded;
+    (document.getElementById('btn-save') as HTMLButtonElement).disabled = !loaded;
+    setPipelineLoaded(loaded);
+}
+
+function invalidateImage() {
+    ++loadVersion;
+    cancelParse?.();
+    workerController?.abort();
+    setLoadState('loading');
+}
+
+function waitForRetry(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 async function handlePpmUri(uri: string, fileName: string) {
     const requestVersion = ++loadVersion;
-    loadingEl.textContent = t('loading');
-    loadingEl.classList.remove('hidden');
-    setPipelineLoaded(false);
+    setLoadState('loading');
+
+    const retryDelays = [150, 350];
+    let parsed: PpmImageData;
+    for (let attempt = 0; ; attempt++) {
+        try {
+            parsed = await parseInWorker(uri);
+            break;
+        } catch (err: unknown) {
+            if (requestVersion !== loadVersion) return;
+            if ((err as { retryable?: boolean } | null)?.retryable && attempt < retryDelays.length) {
+                await waitForRetry(retryDelays[attempt]);
+                if (requestVersion !== loadVersion) return;
+                continue;
+            }
+            setLoadState('error', err instanceof Error ? err.message : String(err));
+            return;
+        }
+    }
+    if (requestVersion !== loadVersion) return;
 
     try {
-        const parsed = await parseInWorker(uri);
-        if (requestVersion !== loadVersion) return;
         const hadImage = imageData !== null;
         const pixels = new Uint8ClampedArray(parsed.pixels.buffer as ArrayBuffer, parsed.pixels.byteOffset, parsed.pixels.byteLength);
+        const nextCanvas = document.createElement('canvas');
+        nextCanvas.width = parsed.width;
+        nextCanvas.height = parsed.height;
+        const nextCtx = nextCanvas.getContext('2d', { alpha: true });
+        if (!nextCtx) throw new Error('Unable to create the image canvas');
+        nextCtx.putImageData(new ImageData(pixels, parsed.width, parsed.height), 0, 0);
         imageData = { ...parsed, pixels };
-
-        offscreenCanvas = document.createElement('canvas');
-        offscreenCanvas.width = imageData.width;
-        offscreenCanvas.height = imageData.height;
-        offscreenCtx = offscreenCanvas.getContext('2d', { alpha: true })!;
-        offscreenCtx.putImageData(new ImageData(pixels, imageData.width, imageData.height), 0, 0);
+        offscreenCanvas = nextCanvas;
 
         infoType.textContent = imageData.ppmType;
         infoWidth.textContent = `${imageData.width}px`;
@@ -262,12 +314,10 @@ async function handlePpmUri(uri: string, fileName: string) {
         }
         updatePixelInfo(-1, -1, selectedPixel);
         updateLockButton();
-        loadingEl.classList.add('hidden');
-        setPipelineLoaded(true);
+        setLoadState('loaded');
         requestRender();
-    } catch (err: any) {
-        if (requestVersion !== loadVersion) return;
-        loadingEl.textContent = `Error: ${err.message || err}`;
+    } catch (err: unknown) {
+        setLoadState('error', err instanceof Error ? err.message : String(err));
         console.error('PPM Parse Error:', err);
     }
 }
@@ -296,7 +346,7 @@ async function parseInWorker(uri: string): Promise<PpmImageData> {
         cancelParse = () => { cleanup(); reject(new Error('Cancelled')); };
         worker.onmessage = ({ data }) => {
             cleanup();
-            if (data.error) reject(new Error(data.error));
+            if (data.error) reject(Object.assign(new Error(data.error), { retryable: data.retryable === true }));
             else resolve(data);
         };
         worker.onerror = (event) => { cleanup(); reject(new Error(event.message)); };
@@ -305,6 +355,7 @@ async function parseInWorker(uri: string): Promise<PpmImageData> {
 }
 
 window.addEventListener('pagehide', () => {
+    ++loadVersion;
     cancelParse?.();
     workerController?.abort();
 });
@@ -657,12 +708,16 @@ function setupPanelControls(vscode: any) {
     // Save as PNG
     document.getElementById('btn-save')!.addEventListener('click', () => {
         if (!offscreenCanvas) return;
+        const exportVersion = loadVersion;
         offscreenCanvas.toBlob(async (blob) => {
+            if (exportVersion !== loadVersion) return;
             if (!blob || blob.size > 128 * 1024 * 1024) { showToast(t('exportFailed')); return; }
             try {
                 // VS Code's JSON message bridge needs a string; avoid one huge data URL.
                 const reader = new FileReader();
-                reader.onload = () => vscode.postMessage({ type: 'savePng', data: String(reader.result).split(',')[1] });
+                reader.onload = () => {
+                    if (exportVersion === loadVersion) vscode.postMessage({ type: 'savePng', data: String(reader.result).split(',')[1] });
+                };
                 reader.onerror = () => showToast(t('exportFailed'));
                 reader.readAsDataURL(blob);
             } catch { showToast(t('exportFailed')); }
