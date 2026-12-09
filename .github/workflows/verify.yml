@@ -17,11 +17,11 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -41,7 +41,7 @@ jobs:
       - run: cargo test --locked --manifest-path rust/Cargo.toml
       - run: node --test "test/*.test.cjs"
       - run: npx --yes @vscode/vsce@4.1.1 package --out ppm-preview.vsix
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - run: python test/check-vsix.py ppm-preview.vsix
@@ -60,7 +60,7 @@ jobs:
           sha256sum --check SHA256SUMS.txt
       - name: Upload tested VSIX and checksum
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ppm-preview-vsix
           path: release-assets/
@@ -74,7 +74,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ppm-preview-vsix
           path: release-assets
