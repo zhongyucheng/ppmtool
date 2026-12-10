@@ -101,6 +101,8 @@ python test/check-vsix.py ppm-preview.vsix
 
 `npm run compile` builds development assets; generate WASM first. Both `npm run package` and VSIX packaging rebuild WASM and fail if a runtime asset is missing.
 
+For a desktop smoke test on Windows, install `playwright` in a test Python environment, then run `python test/smoke-vscode-windows.py ppm-preview.vsix`. The test installs the VSIX in an isolated VS Code profile and extension directory and checks the first frame, partial writes, rapid overwrites, and recovery after deletion. Use `--code <path to Code.exe>` for a non-default installation.
+
 ## License
 
 [MIT](LICENSE)

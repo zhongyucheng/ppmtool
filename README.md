@@ -101,6 +101,8 @@ python test/check-vsix.py ppm-preview.vsix
 
 `npm run compile` 构建开发资源，首次运行前需先生成 WASM。`npm run package` 和 VSIX 打包会自动重建 WASM；缺少运行时文件时构建报错。
 
+在 Windows 实机上，可先在测试用 Python 环境中安装 `playwright`，再执行 `python test/smoke-vscode-windows.py ppm-preview.vsix`。测试会用独立的 VS Code 配置和扩展目录安装 VSIX，验证首帧、半写文件、快速覆盖及删除后恢复，不修改日常配置。非默认安装位置可传入 `--code <Code.exe 路径>`。
+
 ## 许可证
 
 [MIT](LICENSE)
