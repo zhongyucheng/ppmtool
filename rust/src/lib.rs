@@ -149,17 +149,25 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
                     remaining.len()
                 ));
             }
-            for i in 0..pixel_count {
-                let r = remaining[i * 3];
-                let g = remaining[i * 3 + 1];
-                let b = remaining[i * 3 + 2];
-                if u32::from(r.max(g).max(b)) > max_val {
-                    return Err("Pixel value exceeds max_val".to_string());
+            if max_val == 255 {
+                // Every input byte is already a display channel; no rescaling or
+                // per-pixel bounds check is needed after validating the raster length.
+                for rgb in remaining[..expected].chunks_exact(3) {
+                    pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
                 }
-                pixels.push((r as u32 * 255 / max_val) as u8);
-                pixels.push((g as u32 * 255 / max_val) as u8);
-                pixels.push((b as u32 * 255 / max_val) as u8);
-                pixels.push(255); // alpha
+            } else {
+                for i in 0..pixel_count {
+                    let r = remaining[i * 3];
+                    let g = remaining[i * 3 + 1];
+                    let b = remaining[i * 3 + 2];
+                    if u32::from(r.max(g).max(b)) > max_val {
+                        return Err("Pixel value exceeds max_val".to_string());
+                    }
+                    pixels.push((r as u32 * 255 / max_val) as u8);
+                    pixels.push((g as u32 * 255 / max_val) as u8);
+                    pixels.push((b as u32 * 255 / max_val) as u8);
+                    pixels.push(255); // alpha
+                }
             }
         } else {
             // 2 bytes per channel (big-endian)
@@ -374,6 +382,19 @@ mod tests {
     }
 
     // ---- P6 binary format tests ----
+
+    #[test]
+    fn test_p6_full_range_preserves_each_channel_and_ignores_a_trailer() {
+        let mut data = Vec::from(&b"P6\n257 1\n255\n"[..]);
+        let mut expected = Vec::new();
+        for i in 0..257 {
+            let rgb = [i as u8, (i as u8).wrapping_mul(37), 255 - i as u8];
+            data.extend_from_slice(&rgb);
+            expected.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+        }
+        data.extend_from_slice(b"ignored trailer");
+        assert_eq!(parse_ppm_inner(&data).unwrap().pixels, expected);
+    }
 
     #[test]
     fn test_p6_basic_2x2() {
