@@ -34,3 +34,26 @@ test('refresh retains scale, pan and locked sample while updating pixels', async
  assert.equal(c.scale,3); assert.equal(c.offsetX,12); assert.equal(c.offsetY,34);
  assert.equal(c.pixelLocked,true); assert.equal(c.imageData.pixels[0],50);
 });
+
+
+test('same-pixel hover skips redraw but a new frame resamples the retained pixel', () => {
+ const preview = { clears: 0, draws: 0, clearRect(){ this.clears++; }, drawImage(){ this.draws++; }, strokeRect(){} };
+ const c = { selectedPixel:null, pixelLocked:false, imageData:{width:2,pixels:[1,2,3,255,4,5,6,255]},
+  screenToImage:x=>x<0?null:{x:Math.floor(x/10),y:0}, updateCoordinateDisplay(){},
+  pixelX:{},pixelY:{},pixelR:{},pixelG:{},pixelB:{},colorSwatch:{style:{}},
+  pixelPreview:{getContext:()=>preview},offscreenCanvas:{} };
+ runFunction('updatePixelInfo', c);
+ const run = js => vm.runInNewContext(js,c);
+ run('updatePixelInfo(1, 0); for(let x=2;x<10;x++) updatePixelInfo(x, 0)');
+ assert.equal(preview.draws,1);
+ run('pixelLocked = true; updatePixelInfo(11, 0)');
+ assert.equal(preview.draws,1);
+ assert.equal(c.pixelR.textContent,'1');
+ c.imageData.pixels[0] = 90;
+ run('updatePixelInfo(-1, -1, selectedPixel)');
+ assert.equal(c.pixelR.textContent,'90');
+ assert.equal(preview.draws,2);
+ run('pixelLocked = false; updatePixelInfo(11, 0); updatePixelInfo(-1, 0); updatePixelInfo(-2, 0)');
+ assert.equal(preview.draws,3);
+ assert.equal(preview.clears,4);
+});

@@ -463,6 +463,9 @@ function screenToImage(sx: number, sy: number): { x: number; y: number } | null 
 
 function updatePixelInfo(sx: number, sy: number, retained?: { x: number; y: number } | null) {
     const pos = retained !== undefined ? retained : pixelLocked ? selectedPixel : screenToImage(sx, sy);
+    // An explicit retained position belongs to a new frame and must be resampled.
+    if (retained === undefined && (pos === selectedPixel ||
+        (pos && selectedPixel && pos.x === selectedPixel.x && pos.y === selectedPixel.y))) return;
     selectedPixel = pos;
     if (pos && imageData) {
         const idx = (pos.y * imageData.width + pos.x) * 4;
