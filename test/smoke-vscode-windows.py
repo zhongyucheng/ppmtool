@@ -75,6 +75,46 @@ with tempfile.TemporaryDirectory(prefix="ppm-vsix-smoke-") as d:
             state("pipelineLoaded")
             pixel((14,40,237))
             print("VSIX opened and rendered actual P6 RGB", flush=True)
+            # The fixture uses uniform colors so either pane must report the same
+            # signed difference, even after zooming from the right pane.
+            against = root/"against.ppm"
+            against.write_bytes(contents((24,30,237)))
+            f.locator("#comparison-input").set_input_files(str(against))
+            f.locator("#comparison-labels").wait_for(state="visible", timeout=10000)
+            def comparison_sample(side):
+                box = f.locator("#canvas").bounding_box()
+                point = {"x": box["width"] * side, "y": box["height"] / 2}
+                f.locator("#canvas").hover(position=point)
+                f.wait_for_function("document.querySelector('#comparison-values').textContent === '24 30 237  ·  Δ(B−A) 10 -10 0'")
+                return point
+            comparison_sample(.25)
+            point = comparison_sample(.75)
+            before = f.locator("#info-scale").inner_text()
+            f.page.mouse.wheel(0, -120)
+            f.wait_for_function("before => document.querySelector('#info-scale').textContent !== before", arg=before)
+            box = f.locator("#canvas").bounding_box()
+            mouse = f.page.mouse
+            x, y = box["x"] + point["x"], box["y"] + point["y"]
+            old_x = f.locator("#pixel-x").inner_text()
+            mouse.move(x, y)
+            mouse.down()
+            mouse.move(x + 10, y, steps=3)
+            mouse.up()
+            comparison_sample(.75)
+            new_x = f.locator("#pixel-x").inner_text()
+            assert new_x != old_x
+            comparison_sample(.25)
+            assert f.locator("#pixel-x").inner_text() == new_x
+            f.locator("#canvas").click(position=point)
+            assert f.locator("#btn-lock").get_attribute("aria-pressed") == "true"
+            f.locator("#btn-lock").click()
+            f.locator("#comparison-close").click()
+            f.locator("#comparison-labels").wait_for(state="hidden")
+            print("Comparison linked both panes, showed signed RGB delta, zoomed and locked from B", flush=True)
+            against.write_bytes(contents((1,2,3), 2))
+            f.locator("#comparison-input").set_input_files(str(against))
+            f.locator(".copy-toast.show").filter(has_text="对比图须与原图像素尺寸一致。").wait_for(timeout=10000)
+            assert not f.locator("#comparison-labels").is_visible()
             ppm.write_bytes(b"P6\n64 64\n255\n\xff")
             state("refreshingPrevious")
             pixel((14,40,237), False)

@@ -16,6 +16,7 @@ type Lang = 'zh' | 'en';
 
 const translations: Record<Lang, Record<string, string>> = {
     en: {
+        compare: 'Compare PPM…', closeComparison: 'Close comparison', comparisonLoading: 'Loading comparison…', comparisonError: 'Could not load comparison', comparisonSize: 'Comparison requires the same pixel dimensions as the original.',
         coordinates: 'Coordinate system', origin: 'Origin',
         topLeft: 'Top left', topRight: 'Top right', bottomLeft: 'Bottom left', bottomRight: 'Bottom right', center: 'Center',
         xPositive: 'Positive X', yPositive: 'Positive Y', right: 'Right →', left: 'Left ←', down: 'Down ↓', up: 'Up ↑',
@@ -56,6 +57,7 @@ const translations: Record<Lang, Record<string, string>> = {
         failedToCopy: 'Failed to copy',
     },
     zh: {
+        compare: '对比 PPM…', closeComparison: '关闭对比', comparisonLoading: '正在加载对比图…', comparisonError: '无法加载对比图', comparisonSize: '对比图须与原图像素尺寸一致。',
         coordinates: '坐标参考系', origin: '参考原点',
         topLeft: '左上角', topRight: '右上角', bottomLeft: '左下角', bottomRight: '右下角', center: '中心',
         xPositive: 'X 正方向', yPositive: 'Y 正方向', right: '向右 →', left: '向左 ←', down: '向下 ↓', up: '向上 ↑',
@@ -138,9 +140,14 @@ let mouseY = -1;
 let selectedPixel: { x: number; y: number } | null = null;
 let pixelLocked = false;
 let needsRender = false;
-let activeWorker: Worker | null = null;
-let workerController: AbortController | null = null;
-let cancelParse: (() => void) | null = null;
+interface ParseSlot {
+    controller?: AbortController;
+    cancel?: () => void;
+}
+const primaryParse: ParseSlot = {};
+const comparisonParse: ParseSlot = {};
+let comparisonVersion = 0;
+let comparison: { data: PpmImageData; frame: HTMLCanvasElement } | null = null;
 let workerSource: string | null = null;
 let wasmBytes: ArrayBuffer | null = null;
 let loadVersion = 0;
@@ -211,6 +218,7 @@ async function init() {
     // Setup event listeners
     setupCanvasEvents();
     setupPanelControls(vscode);
+    setupComparison();
     setupLanguageToggle(vscode);
     setupCoordinateSettings(vscode);
     // Observe the available canvas area as the toolbar wraps or details open.
@@ -237,7 +245,7 @@ async function init() {
 function resizeCanvas() {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    offsetX += (width - canvas.width) / 2;
+    offsetX += ((comparison ? Math.floor(width / 2) : width) - paneWidth()) / 2;
     offsetY += (height - canvas.height) / 2;
     canvas.width = width;
     canvas.height = height;
@@ -257,12 +265,14 @@ function setLoadState(state: 'loading' | 'loaded' | 'error', detail = '', detail
     (document.getElementById('btn-copy') as HTMLButtonElement).disabled = !loaded;
     (document.getElementById('btn-save') as HTMLButtonElement).disabled = !loaded;
     setPipelineLoaded(loaded);
+    document.getElementById('comparison-rgb')!.hidden = !loaded || !comparison;
+    (document.getElementById('btn-compare') as HTMLButtonElement).disabled = !loaded;
 }
 
 function invalidateImage() {
     ++loadVersion;
-    cancelParse?.();
-    workerController?.abort();
+    primaryParse.cancel?.();
+    primaryParse.controller?.abort();
     setLoadState('loading');
 }
 
@@ -304,6 +314,10 @@ async function handlePpmUri(uri: string, fileName: string) {
         nextCtx.putImageData(new ImageData(pixels, parsed.width, parsed.height), 0, 0);
         imageData = { ...parsed, pixels };
         offscreenCanvas = nextCanvas;
+        if (comparison && (parsed.width !== comparison.data.width || parsed.height !== comparison.data.height)) {
+            clearComparison();
+            showToast(t('comparisonSize'));
+        }
 
         infoType.textContent = imageData.ppmType;
         infoWidth.textContent = `${imageData.width}px`;
@@ -323,12 +337,11 @@ async function handlePpmUri(uri: string, fileName: string) {
     }
 }
 
-async function parseInWorker(uri: string): Promise<PpmImageData> {
-    cancelParse?.();
-    activeWorker?.terminate();
-    workerController?.abort();
+async function parseInWorker(source: string | File, slot: ParseSlot = primaryParse): Promise<PpmImageData> {
+    slot.cancel?.();
+    slot.controller?.abort();
     const controller = new AbortController();
-    workerController = controller;
+    slot.controller = controller;
     if (!workerSource) {
         const response = await fetch((window as any).__WORKER_URL__, { signal: controller.signal });
         if (!response.ok) throw new Error(`Worker load failed: ${response.status}`);
@@ -347,7 +360,7 @@ async function parseInWorker(uri: string): Promise<PpmImageData> {
         return bytes;
     };
     const [bytes, binary] = await Promise.all([
-        read(uri, true),
+        typeof source === 'string' ? read(source, true) : source.arrayBuffer(),
         wasmBytes ?? read((window as any).__WASM_BINARY_URL__, false),
     ]);
     if (controller.signal.aborted) throw new Error('Cancelled');
@@ -357,13 +370,13 @@ async function parseInWorker(uri: string): Promise<PpmImageData> {
         let worker: Worker;
         try { worker = new Worker(blobUrl, { type: 'module' }); }
         catch (error) { URL.revokeObjectURL(blobUrl); reject(error); return; }
-        activeWorker = worker;
         const cleanup = () => {
             worker.terminate();
             URL.revokeObjectURL(blobUrl);
-            if (activeWorker === worker) { activeWorker = null; cancelParse = null; }
+            if (slot.cancel === cancel) slot.cancel = undefined;
         };
-        cancelParse = () => { cleanup(); reject(new Error('Cancelled')); };
+        const cancel = () => { cleanup(); reject(new Error('Cancelled')); };
+        slot.cancel = cancel;
         worker.onmessage = ({ data }) => {
             cleanup();
             if (data.error) reject(Object.assign(new Error(data.error), { retryable: data.retryable === true }));
@@ -377,18 +390,116 @@ async function parseInWorker(uri: string): Promise<PpmImageData> {
 
 window.addEventListener('pagehide', () => {
     ++loadVersion;
-    cancelParse?.();
-    workerController?.abort();
+    ++comparisonVersion;
+    primaryParse.cancel?.();
+    primaryParse.controller?.abort();
+    comparisonParse.cancel?.();
+    comparisonParse.controller?.abort();
 });
+
+// Local file input keeps the second image inside the webview. It never grants
+// new extension-host filesystem roots and has no watcher or implicit upload.
+function paneWidth(): number {
+    return comparison ? Math.floor(canvas.width / 2) : canvas.width;
+}
+
+function localPaneX(x: number): number {
+    const half = paneWidth();
+    return comparison && x >= half ? x - half : x;
+}
+
+function clearComparison() {
+    ++comparisonVersion;
+    comparisonParse.cancel?.();
+    comparisonParse.controller?.abort();
+    const wasSplit = !!comparison;
+    comparison = null;
+    document.getElementById('comparison-rgb')!.hidden = true;
+    document.getElementById('comparison-close')!.hidden = true;
+    document.getElementById('comparison-labels')!.hidden = true;
+    document.getElementById('comparison-status')!.textContent = '';
+    if (wasSplit) {
+        fitImageToView();
+        requestRender();
+    }
+}
+
+function updateComparisonSample(pos: { x: number; y: number } | null) {
+    const readout = document.getElementById('comparison-values')!;
+    if (!pos || !comparison || !imageData) {
+        readout.textContent = '—';
+        return;
+    }
+    const a = imageData;
+    const b = comparison.data;
+    if (a.width !== b.width || a.height !== b.height) {
+        readout.textContent = '—';
+        return;
+    }
+    const index = (pos.y * a.width + pos.x) * 4;
+    const left = a.pixels.subarray(index, index + 3);
+    const right = b.pixels.subarray(index, index + 3);
+    const delta = Array.from(right, (v, i) => v - left[i]);
+    readout.textContent = '' + Array.from(right).join(' ') + '  ·  Δ(B−A) ' + delta.join(' ');
+}
+
+function setupComparison() {
+    const input = document.getElementById('comparison-input') as HTMLInputElement;
+    const status = document.getElementById('comparison-status')!;
+    const close = document.getElementById('comparison-close')!;
+    document.getElementById('btn-compare')!.addEventListener('click', () => input.click());
+    close.addEventListener('click', clearComparison);
+    input.addEventListener('change', async () => {
+        const file = input.files?.[0];
+        input.value = '';
+        if (!file || !imageData) return;
+        clearComparison();
+        if (file.size > MAX_PPM_FILE_BYTES) {
+            showToast(t('comparisonError'));
+            return;
+        }
+        const version = comparisonVersion;
+        close.hidden = false;
+        status.textContent = t('comparisonLoading');
+        try {
+            const data = await parseInWorker(file, comparisonParse);
+            if (version !== comparisonVersion) return;
+            if (!imageData || data.width !== imageData.width || data.height !== imageData.height) {
+                clearComparison();
+                showToast(t('comparisonSize'));
+                return;
+            }
+            const frame = document.createElement('canvas');
+            frame.width = data.width;
+            frame.height = data.height;
+            const frameCtx = frame.getContext('2d');
+            if (!frameCtx) throw new Error('Unable to create the comparison canvas');
+            const pixels = new Uint8ClampedArray(data.pixels.buffer as ArrayBuffer, data.pixels.byteOffset, data.pixels.byteLength);
+            frameCtx.putImageData(new ImageData(pixels, data.width, data.height), 0, 0);
+            comparison = { data: { ...data, pixels }, frame };
+            document.getElementById('comparison-name')!.textContent = 'B · ' + file.name;
+            document.getElementById('comparison-labels')!.hidden = false;
+            document.getElementById('comparison-rgb')!.hidden = (document.getElementById('btn-copy') as HTMLButtonElement).disabled;
+            status.textContent = '';
+            updateComparisonSample(selectedPixel);
+            fitImageToView();
+            requestRender();
+        } catch {
+            if (version !== comparisonVersion) return;
+            clearComparison();
+            showToast(t('comparisonError'));
+        }
+    });
+}
 
 // ===== Zoom & Fit =====
 function fitImageToView() {
     if (!imageData) return;
     const padding = 40;
-    const availW = Math.max(1, canvas.width - padding * 2);
+    const availW = Math.max(1, paneWidth() - padding * 2);
     const availH = Math.max(1, canvas.height - padding * 2);
     scale = Math.min(availW / imageData.width, availH / imageData.height, 1.0);
-    offsetX = (canvas.width - imageData.width * scale) / 2;
+    offsetX = (paneWidth() - imageData.width * scale) / 2;
     offsetY = (canvas.height - imageData.height * scale) / 2;
     updateScaleDisplay();
 }
@@ -408,36 +519,51 @@ function render() {
 
     if (!imageData || !offscreenCanvas) return;
 
+    if (!comparison) {
+        drawPane(offscreenCanvas, 0, canvas.width);
+        return;
+    }
+    const half = paneWidth();
+    drawPane(offscreenCanvas, 0, half);
+    drawPane(comparison.frame, half, canvas.width - half);
+    ctx.fillStyle = '#6b7788';
+    ctx.fillRect(half - 1, 0, 2, canvas.height);
+}
+
+function drawPane(frame: HTMLCanvasElement, x: number, width: number) {
     ctx.save();
+    if (comparison) {
+        ctx.beginPath();
+        ctx.rect(x, 0, width, canvas.height);
+        ctx.clip();
+    }
     ctx.imageSmoothingEnabled = scale < 1.0;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(offscreenCanvas, offsetX, offsetY, imageData.width * scale, imageData.height * scale);
-    ctx.restore();
-
+    ctx.drawImage(frame, x + offsetX, offsetY, frame.width * scale, frame.height * scale);
     if (pixelLocked && selectedPixel) {
         ctx.strokeStyle = '#ffcc00';
         ctx.lineWidth = 2;
-        ctx.strokeRect(offsetX + selectedPixel.x * scale, offsetY + selectedPixel.y * scale, Math.max(scale, 3), Math.max(scale, 3));
+        ctx.strokeRect(x + offsetX + selectedPixel.x * scale, offsetY + selectedPixel.y * scale, Math.max(scale, 3), Math.max(scale, 3));
+    } else if (mouseX >= 0 && mouseY >= 0) {
+        drawCrosshair(x + localPaneX(mouseX), x, width);
     }
-    if (!pixelLocked && mouseX >= 0 && mouseY >= 0) {
-        drawCrosshair();
-    }
+    ctx.restore();
 }
 
-function drawCrosshair() {
+function drawCrosshair(atX: number, x: number, width: number) {
     ctx.save();
     ctx.strokeStyle = 'rgba(88, 166, 255, 0.5)';
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
 
     ctx.beginPath();
-    ctx.moveTo(0, mouseY);
-    ctx.lineTo(canvas.width, mouseY);
+    ctx.moveTo(x, mouseY);
+    ctx.lineTo(x + width, mouseY);
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.moveTo(mouseX, 0);
-    ctx.lineTo(mouseX, canvas.height);
+    ctx.moveTo(atX, 0);
+    ctx.lineTo(atX, canvas.height);
     ctx.stroke();
 
     ctx.restore();
@@ -453,7 +579,8 @@ function requestRender() {
 // ===== Coordinate Conversion =====
 function screenToImage(sx: number, sy: number): { x: number; y: number } | null {
     if (!imageData) return null;
-    const ix = Math.floor((sx - offsetX) / scale);
+    if (sx < 0 || sy < 0) return null;
+    const ix = Math.floor((localPaneX(sx) - offsetX) / scale);
     const iy = Math.floor((sy - offsetY) / scale);
     if (ix >= 0 && ix < imageData.width && iy >= 0 && iy < imageData.height) {
         return { x: ix, y: iy };
@@ -467,6 +594,7 @@ function updatePixelInfo(sx: number, sy: number, retained?: { x: number; y: numb
     if (retained === undefined && (pos === selectedPixel ||
         (pos && selectedPixel && pos.x === selectedPixel.x && pos.y === selectedPixel.y))) return;
     selectedPixel = pos;
+    if (comparison) updateComparisonSample(pos);
     if (pos && imageData) {
         const idx = (pos.y * imageData.width + pos.x) * 4;
         const r = imageData.pixels[idx];
@@ -539,7 +667,7 @@ function setupCanvasEvents() {
         if (!imageData) return;
 
         const rect = canvas.getBoundingClientRect();
-        const mx = e.clientX - rect.left;
+        const mx = localPaneX(e.clientX - rect.left);
         const my = e.clientY - rect.top;
 
         const zoomFactor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
@@ -622,8 +750,9 @@ function setupCanvasEvents() {
             const zoomFactor = dist / lastTouchDist;
             const newScale = Math.max(0.01, Math.min(100, scale * zoomFactor));
 
-            const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-            const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            const rect = canvas.getBoundingClientRect();
+            const cx = localPaneX((e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left);
+            const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
 
             offsetX = cx - (cx - offsetX) * (newScale / scale);
             offsetY = cy - (cy - offsetY) * (newScale / scale);
@@ -670,7 +799,7 @@ function setupPanelControls(vscode: any) {
     });
     document.getElementById('btn-actual-size')!.addEventListener('click', () => {
         if (!imageData) return;
-        const cx = canvas.width / 2;
+        const cx = paneWidth() / 2;
         const cy = canvas.height / 2;
         offsetX = cx - (cx - offsetX) / scale;
         offsetY = cy - (cy - offsetY) / scale;
@@ -680,7 +809,7 @@ function setupPanelControls(vscode: any) {
     });
     document.getElementById('btn-zoom-in')!.addEventListener('click', () => {
         if (!imageData) return;
-        const cx = canvas.width / 2;
+        const cx = paneWidth() / 2;
         const cy = canvas.height / 2;
         const newScale = Math.min(100, scale * 1.25);
         offsetX = cx - (cx - offsetX) * (newScale / scale);
@@ -692,7 +821,7 @@ function setupPanelControls(vscode: any) {
 
     document.getElementById('btn-zoom-out')!.addEventListener('click', () => {
         if (!imageData) return;
-        const cx = canvas.width / 2;
+        const cx = paneWidth() / 2;
         const cy = canvas.height / 2;
         const newScale = Math.max(0.01, scale / 1.25);
         offsetX = cx - (cx - offsetX) * (newScale / scale);

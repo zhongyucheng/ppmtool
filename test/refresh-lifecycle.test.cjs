@@ -12,7 +12,7 @@ function makeHarness(parseInWorker, wait = async () => {}) {
     const previous = { width: 1, height: 1, pixels: new Uint8Array([1, 2, 3, 255]) };
     const c = {
         loadVersion: 0, loadingEl: el(), pipelineStatus: el(), t: key => key,
-        parseInWorker, waitForRetry: wait, cancelParse: null, workerController: null,
+        parseInWorker, waitForRetry: wait, primaryParse: {}, comparison: null,
         imageData: previous, canvas: {}, offscreenCanvas: {}, offscreenCtx: {},
         Uint8ClampedArray, ImageData: function () {}, infoType: {}, infoWidth: {}, infoHeight: {},
         selectedPixel: { x: 0, y: 0 }, pixelLocked: true, updatePixelInfo() {}, updateLockButton() {}, fitImageToView() {}, requestRender() {},
@@ -106,8 +106,8 @@ test('file invalidation cancels work and disables stale image actions immediatel
     const { c, previous, els } = makeHarness(async () => pixels(42));
     let cancelled = false;
     let aborted = false;
-    c.cancelParse = () => { cancelled = true; };
-    c.workerController = { abort() { aborted = true; } };
+    c.primaryParse.cancel = () => { cancelled = true; };
+    c.primaryParse.controller = { abort() { aborted = true; } };
     c.invalidateImage();
     assert.equal(c.loadVersion, 1);
     assert.equal(cancelled, true);

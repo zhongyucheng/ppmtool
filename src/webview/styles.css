@@ -61,3 +61,8 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
 .coordinate-settings select { width: 100%; min-width: 0; min-height: 26px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 3px; background: var(--vscode-dropdown-background, #292c32); color: var(--text); font: inherit; }
 .coordinate-settings select:focus-visible { outline: 1px solid var(--accent); }
 .settings-note { margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+
+#comparison-labels { position: absolute; top: 8px; inset-inline: 0; display: grid; grid-template-columns: 1fr 1fr; pointer-events: none; }
+#comparison-labels[hidden] { display: none; }
+#comparison-labels span { justify-self: start; max-width: calc(100% - 16px); margin-inline: 8px; padding: 3px 7px; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#comparison-status:empty { display: none; }

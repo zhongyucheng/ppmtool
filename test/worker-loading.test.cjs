@@ -19,7 +19,7 @@ test('worker transfers decoded pixels and frees WASM objects even on transfer fa
 test('new parse cancels old worker, rejects pending promise and releases blob URLs',async()=>{
  const source=fs.readFileSync('src/webview/main.ts','utf8');
  const workers=[];let revoked=0;
- const c={workerSource:'code',wasmBytes:new ArrayBuffer(4),fetch:async()=>({ok:true,headers:{get:()=>4},arrayBuffer:async()=>new ArrayBuffer(4)}),activeWorker:null,workerController:null,cancelParse:null,AbortController,Blob,URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){revoked++;}},Worker:class {constructor(){workers.push(this);}terminate(){this.stopped=true;}postMessage(){}},window:{__WASM_JS_URL__:'wasm'},MAX_PPM_FILE_BYTES:100};
+ const c={workerSource:'code',wasmBytes:new ArrayBuffer(4),fetch:async()=>({ok:true,headers:{get:()=>4},arrayBuffer:async()=>new ArrayBuffer(4)}),primaryParse:{},AbortController,Blob,URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){revoked++;}},Worker:class {constructor(){workers.push(this);}terminate(){this.stopped=true;}postMessage(){}},window:{__WASM_JS_URL__:'wasm'},MAX_PPM_FILE_BYTES:100};
  vm.runInNewContext(ts.transpile(source.match(/async function parseInWorker\([^]*?\n\}/)[0]),c);
  const first=vm.runInNewContext("parseInWorker('first')",c);
  const rejected=assert.rejects(first,/Cancelled/);

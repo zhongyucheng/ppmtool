@@ -233,12 +233,14 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
 <body>
     <div id="app">
         <canvas id="canvas"></canvas>
+        <div id="comparison-labels" hidden><span>A</span><span id="comparison-name">B</span></div>
         <footer id="info-panel" aria-label="PPM preview controls">
             <div class="status-bar">
                 <div class="pixel-readout" aria-label="Pixel values">
                     <span id="color-swatch" aria-hidden="true"></span>
                     <span>X <b id="pixel-x">-</b></span><span>Y <b id="pixel-y">-</b></span>
                     <span class="rgb-readout">RGB <b id="pixel-r">-</b> <b id="pixel-g">-</b> <b id="pixel-b">-</b></span>
+                    <span id="comparison-rgb" hidden>B RGB <b id="comparison-values">—</b></span>
                 </div>
                 <div class="toolbar" role="group" aria-label="Zoom and image actions">
                     <button id="btn-zoom-out" aria-label="Zoom out">−</button>
@@ -248,6 +250,10 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
                     <button id="btn-lock" data-i18n="lock" aria-pressed="false">锁定像素</button>
                     <button id="btn-reset" data-i18n="reset">重置</button>
                     <button id="btn-copy" data-i18n="copyShort">复制像素</button>
+                    <button id="btn-compare" data-i18n="compare" disabled>对比 PPM…</button>
+                    <button id="comparison-close" data-i18n="closeComparison" hidden>关闭对比</button>
+                    <input id="comparison-input" type="file" accept=".ppm" hidden>
+                    <span id="comparison-status" role="status"></span>
                     <button id="btn-save" data-i18n="saveShort">导出 PNG</button>
                 </div>
             </div>

@@ -121,3 +121,7 @@ During a failed refresh, the viewer labels the previous frame and disables copy 
 - [Actions](https://github.com/zhongyucheng/ppmtool/actions) tests and packages on Windows and Ubuntu for PRs, pushes to `main`, and manual runs. Download the `ppm-preview-vsix` artifact from a successful run for testing. It is retained for 14 days and is not a release.
 - [Releases](https://github.com/zhongyucheng/ppmtool/releases) provides the stable VSIX and `SHA256SUMS.txt`. Install it with `code --install-extension ppm-preview-<version>.vsix`. Verify it with `Get-FileHash <file> -Algorithm SHA256` on Windows or `sha256sum -c SHA256SUMS.txt` on Linux.
 - To publish, update the version in `package.json` and `package-lock.json` on `main`, then push its matching `vX.Y.Z` tag. The tag must point to a commit on `main` and both jobs must pass. This does not publish to the VS Code Marketplace.
+
+### Compare two PPM images
+
+Open a PPM, then use **Compare PPM…** to choose a local file with the same dimensions. Pan, zoom, and pixel lock are synchronized. The status bar shows A/B display RGB and the signed channel difference Δ(B−A) at the same pixel index. The viewer does not register images. Pixel copy, PNG export, and file watching still apply to A; reselect B to update its snapshot.

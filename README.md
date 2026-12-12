@@ -123,3 +123,7 @@ python test/check-vsix.py ppm-preview.vsix
 - [Actions](https://github.com/zhongyucheng/ppmtool/actions) 在 PR、推送 `main` 及手动运行时执行 Windows / Ubuntu 测试和 VSIX 检查。打开一次成功运行，下载 `ppm-preview-vsix` 测试包。此类产物保留 14 天，不是正式发布。
 - [Releases](https://github.com/zhongyucheng/ppmtool/releases) 提供正式 VSIX 和 `SHA256SUMS.txt`。下载后可用 `code --install-extension ppm-preview-<版本>.vsix` 安装；Windows 用 `Get-FileHash <文件> -Algorithm SHA256` 核对校验值，Linux 可运行 `sha256sum -c SHA256SUMS.txt`。
 - 维护者先在 `main` 更新 `package.json` 和 `package-lock.json` 的版本，再推送同版本的 `vX.Y.Z` 标签。只有标签来自 `main` 且两套测试通过才会发布。不会自动上传到 VS Code Marketplace。
+
+### 双图像素对比
+
+打开一张 PPM 后，点「对比 PPM…」，选择同尺寸的本地 PPM。两侧同步缩放、平移和锁定像素；底部显示同一像素的 A/B 显示 RGB，以及有符号差值 Δ(B−A)。对齐按原始像素索引，不自动配准；复制像素、导出 PNG 和文件自动刷新仍针对原图 A。B 是本地快照，如需更新请重新选择。

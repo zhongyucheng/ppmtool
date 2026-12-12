@@ -9,6 +9,8 @@ test('canvas resizing uses the remaining layout area and keeps the image centere
     const resizeFunction = source.match(/function resizeCanvas\(\) \{[\s\S]*?\n\}/)[0];
     const context = {
         canvas: { width: 800, height: 600, clientWidth: 400, clientHeight: 360 },
+        comparison: null,
+        paneWidth() { return 800; },
         offsetX: 200,
         offsetY: 180,
     };
@@ -17,6 +19,7 @@ test('canvas resizing uses the remaining layout area and keeps the image centere
     assert.equal(context.canvas.height, 360);
     assert.equal(context.offsetX, 0);
     assert.equal(context.offsetY, 60);
+    context.paneWidth = () => 400;
     vm.runInNewContext(`${resizeFunction}; resizeCanvas();`, context);
     assert.equal(context.offsetX, 0);
     assert.equal(context.offsetY, 60);
