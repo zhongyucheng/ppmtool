@@ -122,9 +122,9 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
 
         // Watch for file changes
         const parent = document.uri.with({ path: path.posix.dirname(document.uri.path) });
-        const watcher = vscode.workspace.createFileSystemWatcher(
-            new vscode.RelativePattern(parent, path.posix.basename(document.uri.path))
-        );
+        // RelativePattern is a glob; the document's filename is a literal.
+        const basename = path.posix.basename(document.uri.path).replace(/[\[\]{}*?]/g, char => `[${char}]`);
+        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(parent, basename));
         let timer: ReturnType<typeof setTimeout> | undefined;
         let disposed = false;
         const webview = webviewPanel.webview;

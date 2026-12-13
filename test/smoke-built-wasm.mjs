@@ -6,16 +6,20 @@ const wasm = await readFile(new URL('../dist/pkg/ppm_parser_bg.wasm', import.met
 await init({ module_or_path: wasm });
 
 const samples = [
-    ['P3', Buffer.from('P3\n1 1\n255\n255 128 0\n'), [255, 128, 0, 255]],
-    ['P6', Buffer.concat([Buffer.from('P6\n1 1\n255\n'), Buffer.from([17, 34, 51])]), [17, 34, 51, 255]],
+    ['P3', 255, Buffer.from('P3\n1 1\n255\n255 128 0\n'), [255, 128, 0, 255]],
+    ['P6', 255, Buffer.concat([Buffer.from('P6\n1 1\n255\n'), Buffer.from([17, 34, 51])]), [17, 34, 51, 255]],
+    ['P3', 65535, Buffer.from('P3\x0b1 1\n65535\n32768\x0b65535\x0b0\n'), [127, 255, 0, 255]],
+    ['P6', 256, Buffer.concat([Buffer.from('P6\r\n1 1\r\n256\r\n'), Buffer.from([0x00, 0xff, 0x01, 0x00, 0x00, 0x00])]), [254, 255, 0, 255]],
+    ['P6', 65535, Buffer.concat([Buffer.from('P6\n1 1\n65535\x0b'), Buffer.from([0x0b, 0x00, 0x80, 0x00, 0xff, 0xff])]), [10, 127, 255, 255]],
 ];
 
-for (const [format, input, expected] of samples) {
+for (const [format, maxVal, input, expected] of samples) {
     const image = parse_ppm(input);
     try {
         assert.equal(image.ppm_type, format);
         assert.equal(image.width, 1);
         assert.equal(image.height, 1);
+        assert.equal(image.max_val, maxVal);
         assert.deepEqual([...image.take_pixels()], expected);
     } finally {
         image.free();
