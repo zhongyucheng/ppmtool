@@ -4,6 +4,11 @@ use wasm_bindgen::prelude::*;
 /// 32 Mi pixels require 128 MiB for the RGBA output before canvas overhead.
 const MAX_PIXELS: usize = 32 * 1024 * 1024;
 
+// Netpbm includes vertical tabs; Rust's ASCII whitespace predicate does not.
+fn is_ppm_whitespace(byte: u8) -> bool {
+    byte.is_ascii_whitespace() || byte == b'\x0b'
+}
+
 /// Skip whitespace and comments in raw byte data, advancing the cursor.
 fn skip_ws_comments_bytes(data: &[u8], cursor: &mut usize) {
     while *cursor < data.len() {
@@ -15,7 +20,7 @@ fn skip_ws_comments_bytes(data: &[u8], cursor: &mut usize) {
             if *cursor < data.len() {
                 *cursor += 1;
             }
-        } else if ch.is_ascii_whitespace() {
+        } else if is_ppm_whitespace(ch) {
             *cursor += 1;
         } else {
             break;
@@ -34,7 +39,7 @@ fn skip_ws_comments(text: &str, cursor: &mut usize) {
             if *cursor < text.len() {
                 *cursor += 1;
             }
-        } else if ch.is_ascii_whitespace() {
+        } else if is_ppm_whitespace(ch) {
             *cursor += 1;
         } else {
             break;
@@ -47,7 +52,7 @@ fn read_token_bytes(data: &[u8], cursor: &mut usize) -> Result<String, String> {
     skip_ws_comments_bytes(data, cursor);
     let start = *cursor;
     while *cursor < data.len()
-        && !data[*cursor].is_ascii_whitespace()
+        && !is_ppm_whitespace(data[*cursor])
         && data[*cursor] != b'#'
     {
         *cursor += 1;
@@ -62,7 +67,7 @@ fn read_ascii_u32(text: &str, cursor: &mut usize) -> Result<u32, String> {
     skip_ws_comments(text, cursor);
     let start = *cursor;
     while *cursor < text.len()
-        && !text.as_bytes()[*cursor].is_ascii_whitespace()
+        && !is_ppm_whitespace(text.as_bytes()[*cursor])
         && text.as_bytes()[*cursor] != b'#'
     {
         *cursor += 1;
@@ -117,7 +122,7 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
     if cursor < data.len() {
         if data[cursor] == b'\r' && data.get(cursor + 1) == Some(&b'\n') {
             cursor += 2;
-        } else if data[cursor].is_ascii_whitespace() {
+        } else if is_ppm_whitespace(data[cursor]) {
             cursor += 1;
         } else {
             return Err("Missing whitespace after max value".to_string());
@@ -327,6 +332,16 @@ mod tests {
     use super::*;
 
     // ---- P3 ASCII format tests ----
+
+    #[test]
+    fn accepts_netpbm_vertical_tab_as_whitespace() {
+        let p3 = b"P3\x0b1\x0b1\x0b255\x0b10\x0b20\x0b30\x0b";
+        assert_eq!(parse_ppm_inner(p3).unwrap().pixels, [10, 20, 30, 255]);
+
+        // The separator is VT; the first channel is also VT and must stay in the raster.
+        let p6 = b"P6\x0b1 1\n255\x0b\x0b\x14\x1e";
+        assert_eq!(parse_ppm_inner(p6).unwrap().pixels, [11, 20, 30, 255]);
+    }
 
     #[test]
     fn test_p3_basic_2x2() {
