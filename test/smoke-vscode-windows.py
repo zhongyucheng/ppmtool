@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix="ppm-vsix-smoke-") as d:
     settings = profile/"User"/"settings.json"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text(json.dumps({"security.workspace.trust.enabled":False,"workbench.startupEditor":"none","update.mode":"none","extensions.autoUpdate":False,"telemetry.telemetryLevel":"off"}))
-    ppm = root/"fixture.ppm"
+    ppm = root/"map[floor1]-fixture.ppm"
     def contents(rgb, n=64):
         return f"P6\n{n} {n}\n255\n".encode() + bytes(rgb)*(n*n)
     ppm.write_bytes(contents((14,40,237)))
