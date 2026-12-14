@@ -74,14 +74,14 @@ The center origin is the geometric center of the pixel coordinate range, `((widt
 
 ### Export PNG and change language
 
-Select **Export PNG** and choose a destination in the save dialog. The PNG uses the original image data, so view zoom and pan do not change its dimensions.
+Select **Export PNG** and choose a destination in the save dialog. The PNG uses image A’s 8-bit display colors. Zoom and pan do not change its dimensions; PNG export does not preserve the original PPM sample depth.
 
 Expand **Details** and select **中文** or **EN** to switch languages. The selection is saved for new previews.
 
 ## Notes
 
 - PPM input is limited to 256 MiB and PNG export data to 128 MiB. A decoded image may use more memory than its file size.
-- Pixel inspection and PNG export use 8-bit RGB image data. PPM files with maximum channel values above 255 are converted to 0–255 during parsing, which can reduce precision.
+- Display RGB, the swatch, Hex and PNG use 8-bit colors. When Maxval is not 255, the readout and clipboard also show exact raw RGB and Maxval. Raw sampling reuses the original PPM buffer rather than allocating a full RGB16 copy; a comparison retains one source buffer per image.
 - Origin and direction settings affect displayed and copied positions. They do not change the file or the exported image.
 - Coordinate and language preferences are stored in VS Code extension global state. Other already-open previews do not update immediately; new previews read the saved settings.
 - If an image fails to load, check that it is a valid P3/P6 PPM file, is within the size limit, and review the error shown in VS Code.
@@ -124,4 +124,4 @@ During a failed refresh, the viewer labels the previous frame and disables copy 
 
 ### Compare two PPM images
 
-Open a PPM, then use **Compare PPM…** to choose a local file with the same dimensions. Pan, zoom, and pixel lock are synchronized. The status bar shows A/B display RGB and the signed channel difference Δ(B−A) at the same pixel index. The viewer does not register images. Pixel copy, PNG export, and file watching still apply to A; reselect B to update its snapshot.
+Open a PPM, then use **Compare PPM…** to choose a local file with the same dimensions. Pan, zoom, and pixel lock are synchronized. The status bar shows A/B display RGB and the signed channel difference Δ(B−A) at the same pixel index. When either Maxval is not 255, it also shows raw values; a raw difference is shown only if both Maxval values match. The viewer does not register images. Pixel copy, PNG export, and file watching still apply to A; reselect B to update its snapshot.

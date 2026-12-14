@@ -66,3 +66,9 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
 #comparison-labels[hidden] { display: none; }
 #comparison-labels span { justify-self: start; max-width: calc(100% - 16px); margin-inline: 8px; padding: 3px 7px; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #comparison-status:empty { display: none; }
+/* Three multi-digit raw channels and a delta must fit narrow editor groups. */
+.pixel-readout > #raw-pixel, .pixel-readout > #comparison-raw {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}

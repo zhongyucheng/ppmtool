@@ -239,8 +239,10 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
                 <div class="pixel-readout" aria-label="Pixel values">
                     <span id="color-swatch" aria-hidden="true"></span>
                     <span>X <b id="pixel-x">-</b></span><span>Y <b id="pixel-y">-</b></span>
-                    <span class="rgb-readout">RGB <b id="pixel-r">-</b> <b id="pixel-g">-</b> <b id="pixel-b">-</b></span>
-                    <span id="comparison-rgb" hidden>B RGB <b id="comparison-values">—</b></span>
+                    <span class="rgb-readout"><span data-i18n="displayRgb">显示 RGB</span> <b id="pixel-r">-</b> <b id="pixel-g">-</b> <b id="pixel-b">-</b></span>
+                    <span id="raw-pixel" hidden><span data-i18n="rawRgb">原始 RGB</span> <b id="raw-values">—</b></span>
+                    <span id="comparison-rgb" hidden><span data-i18n="comparisonDisplayRgb">B 显示 RGB</span> <b id="comparison-values">—</b></span>
+                    <span id="comparison-raw" hidden><span data-i18n="comparisonRawRgb">B 原始 RGB</span> <b id="comparison-raw-values">—</b></span>
                 </div>
                 <div class="toolbar" role="group" aria-label="Zoom and image actions">
                     <button id="btn-zoom-out" aria-label="Zoom out">−</button>
@@ -264,6 +266,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
                         <h3 data-i18n="imageInfo">图像信息</h3>
                         <dl>
                             <div><dt data-i18n="type">类型</dt><dd id="info-type">-</dd></div>
+                            <div><dt>Maxval:</dt><dd id="info-maxval">-</dd></div>
                             <div><dt data-i18n="width">宽度</dt><dd id="info-width">-</dd></div>
                             <div><dt data-i18n="height">高度</dt><dd id="info-height">-</dd></div>
                         </dl>

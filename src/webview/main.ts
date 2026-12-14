@@ -1,14 +1,11 @@
 import { normalizeCoordinateSettings, transformCoordinates } from './coordinates';
+import { formatClipboardPixel, rawDelta, readRawRgb, type SampleImage } from './rawSamples';
 
 // PPM Preview Webview - Main Logic
 // Handles WASM loading, Canvas rendering, zoom/pan, crosshair, pixel info, i18n, and compact inspector
 
-interface PpmImageData {
-    width: number;
-    height: number;
+interface PpmImageData extends SampleImage {
     pixels: Uint8ClampedArray;
-    ppmType: string;
-    maxVal: number;
 }
 
 // ===== i18n Translations =====
@@ -28,6 +25,7 @@ const translations: Record<Lang, Record<string, string>> = {
         saveShort: 'Export PNG',
         imageInfo: 'Image Info',
         type: 'Type:',
+        displayRgb: 'Display RGB', rawRgb: 'Raw RGB', comparisonDisplayRgb: 'B Display RGB', comparisonRawRgb: 'B Raw RGB', differentMaxval: 'Different Maxval; no raw Δ',
         width: 'Width:',
         height: 'Height:',
         scale: 'Scale:',
@@ -69,6 +67,7 @@ const translations: Record<Lang, Record<string, string>> = {
         saveShort: '导出 PNG',
         imageInfo: '图像信息',
         type: '类型:',
+        displayRgb: '显示 RGB', rawRgb: '原始 RGB', comparisonDisplayRgb: 'B 显示 RGB', comparisonRawRgb: 'B 原始 RGB', differentMaxval: 'Maxval 不同，不计算原始差值',
         width: '宽度:',
         height: '高度:',
         scale: '缩放:',
@@ -119,6 +118,7 @@ function setLanguage(lang: Lang) {
     currentLang = lang;
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
     applyTranslations();
+    if (comparison) updateComparisonSample(selectedPixel);
     // Update toggle button states
     document.querySelectorAll('.lang-btn').forEach(btn => {
         btn.classList.toggle('active', btn.getAttribute('data-lang') === lang);
@@ -266,6 +266,7 @@ function setLoadState(state: 'loading' | 'loaded' | 'error', detail = '', detail
     (document.getElementById('btn-save') as HTMLButtonElement).disabled = !loaded;
     setPipelineLoaded(loaded);
     document.getElementById('comparison-rgb')!.hidden = !loaded || !comparison;
+    updateRawVisibility(loaded);
     (document.getElementById('btn-compare') as HTMLButtonElement).disabled = !loaded;
 }
 
@@ -320,6 +321,7 @@ async function handlePpmUri(uri: string, fileName: string) {
         }
 
         infoType.textContent = imageData.ppmType;
+        document.getElementById('info-maxval')!.textContent = String(imageData.maxVal);
         infoWidth.textContent = `${imageData.width}px`;
         infoHeight.textContent = `${imageData.height}px`;
         if (!hadImage) fitImageToView();
@@ -415,6 +417,7 @@ function clearComparison() {
     const wasSplit = !!comparison;
     comparison = null;
     document.getElementById('comparison-rgb')!.hidden = true;
+    updateRawVisibility(!(document.getElementById('btn-copy') as HTMLButtonElement).disabled);
     document.getElementById('comparison-close')!.hidden = true;
     document.getElementById('comparison-labels')!.hidden = true;
     document.getElementById('comparison-status')!.textContent = '';
@@ -424,16 +427,32 @@ function clearComparison() {
     }
 }
 
+function updateRawVisibility(loaded: boolean) {
+    const distinctScale = Boolean(imageData && (imageData.maxVal !== 255 ||
+        (comparison && comparison.data.maxVal !== 255)));
+    document.getElementById('raw-pixel')!.hidden = !loaded || !distinctScale;
+    document.getElementById('comparison-raw')!.hidden = !loaded || !comparison || !distinctScale;
+}
+
+function updateRawPrimary(pos: { x: number; y: number } | null) {
+    const raw = imageData && pos ? readRawRgb(imageData, pos.x, pos.y) : null;
+    document.getElementById('raw-values')!.textContent = raw && imageData
+        ? raw.join(' ') + ' / ' + imageData.maxVal : '—';
+}
+
 function updateComparisonSample(pos: { x: number; y: number } | null) {
     const readout = document.getElementById('comparison-values')!;
+    const rawReadout = document.getElementById('comparison-raw-values')!;
     if (!pos || !comparison || !imageData) {
         readout.textContent = '—';
+        rawReadout.textContent = '—';
         return;
     }
     const a = imageData;
     const b = comparison.data;
     if (a.width !== b.width || a.height !== b.height) {
         readout.textContent = '—';
+        rawReadout.textContent = '—';
         return;
     }
     const index = (pos.y * a.width + pos.x) * 4;
@@ -441,6 +460,13 @@ function updateComparisonSample(pos: { x: number; y: number } | null) {
     const right = b.pixels.subarray(index, index + 3);
     const delta = Array.from(right, (v, i) => v - left[i]);
     readout.textContent = '' + Array.from(right).join(' ') + '  ·  Δ(B−A) ' + delta.join(' ');
+    if (a.maxVal !== 255 || b.maxVal !== 255) {
+        const raw = readRawRgb(b, pos.x, pos.y);
+        const difference = rawDelta(a, b, pos.x, pos.y);
+        rawReadout.textContent = raw ? raw.join(' ') + ' / ' + b.maxVal +
+            (difference ? '  ·  Δ(B−A) ' + difference.join(' ')
+                : a.maxVal !== b.maxVal ? '  ·  ' + t('differentMaxval') : '') : '—';
+    }
 }
 
 function setupComparison() {
@@ -481,6 +507,8 @@ function setupComparison() {
             document.getElementById('comparison-labels')!.hidden = false;
             document.getElementById('comparison-rgb')!.hidden = (document.getElementById('btn-copy') as HTMLButtonElement).disabled;
             status.textContent = '';
+            updateRawVisibility(!(document.getElementById('btn-copy') as HTMLButtonElement).disabled);
+            updateRawPrimary(selectedPixel);
             updateComparisonSample(selectedPixel);
             fitImageToView();
             requestRender();
@@ -594,6 +622,7 @@ function updatePixelInfo(sx: number, sy: number, retained?: { x: number; y: numb
     if (retained === undefined && (pos === selectedPixel ||
         (pos && selectedPixel && pos.x === selectedPixel.x && pos.y === selectedPixel.y))) return;
     selectedPixel = pos;
+    if (imageData?.maxVal !== 255 || (comparison && comparison.data.maxVal !== 255)) updateRawPrimary(pos);
     if (comparison) updateComparisonSample(pos);
     if (pos && imageData) {
         const idx = (pos.y * imageData.width + pos.x) * 4;
@@ -843,13 +872,8 @@ function setupPanelControls(vscode: any) {
             showToast(t('noPixelSelected'));
             return;
         }
-        const idx = (pos.y * imageData.width + pos.x) * 4;
-        const r = imageData.pixels[idx];
-        const g = imageData.pixels[idx + 1];
-        const b = imageData.pixels[idx + 2];
-        const hex = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
         const coordinates = transformCoordinates(pos, imageData.width, imageData.height, coordinateSettings);
-        const text = `Position: (${coordinates.x}, ${coordinates.y})\nRGB: (${r}, ${g}, ${b})\nHex: ${hex}`;
+        const text = formatClipboardPixel(imageData, pos.x, pos.y, coordinates.x, coordinates.y);
 
         navigator.clipboard.writeText(text).then(() => {
             showToast(t('copiedToClipboard'));
