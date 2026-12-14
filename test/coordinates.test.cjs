@@ -119,13 +119,16 @@ test('display and clipboard use transformed coordinates while RGB uses the origi
     const display = source.slice(source.indexOf('function updateCoordinateDisplay()'), source.indexOf('function applyCoordinateSettings'));
     const controls = source.slice(source.indexOf('function setupPanelControls('), source.indexOf('function setPipelineLoaded'));
     const elements = new Map();
+    const rawSampleExports = {};
+    new Function('exports', ts.transpile(fs.readFileSync(path.join(__dirname, '../src/webview/rawSamples.ts'), 'utf8'), {module: ts.ModuleKind.CommonJS}))(rawSampleExports);
     let copied;
     const pixels = new Uint8ClampedArray(4 * 4 * 4);
     pixels.set([21, 42, 63, 255], (1 * 4 + 2) * 4);
     const context = {
         ...loadCoordinates(),
+        ...rawSampleExports,
         selectedPixel: { x: 2, y: 1 },
-        imageData: { width: 4, height: 4, pixels },
+        imageData: { width: 4, height: 4, maxVal: 255, pixels },
         coordinateSettings: { origin: 'bottom-right', xDirection: -1, yDirection: -1 },
         pixelX: {}, pixelY: {},
         document: { getElementById: id => {

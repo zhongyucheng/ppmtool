@@ -9,7 +9,7 @@ const source = readFileSync('src/webview/main.ts', 'utf8');
 function makeHarness(parseInWorker, wait = async () => {}) {
     const el = () => ({ disabled: false, textContent: '', classList: { add() {}, remove() {} }, attributes: {}, setAttribute(name, value) { this.attributes[name] = value; } });
     const els = new Map();
-    const previous = { width: 1, height: 1, pixels: new Uint8Array([1, 2, 3, 255]) };
+    const previous = { width: 1, height: 1, maxVal: 255, pixels: new Uint8Array([1, 2, 3, 255]) };
     const c = {
         loadVersion: 0, loadingEl: el(), pipelineStatus: el(), t: key => key,
         parseInWorker, waitForRetry: wait, primaryParse: {}, comparison: null,
@@ -23,7 +23,7 @@ function makeHarness(parseInWorker, wait = async () => {}) {
         console: { error() {} },
     };
     vm.createContext(c);
-    for (const name of ['setPipelineLoaded', 'setLoadState', 'invalidateImage', 'handlePpmUri']) {
+    for (const name of ['setPipelineLoaded', 'updateRawVisibility', 'setLoadState', 'invalidateImage', 'handlePpmUri']) {
         const code = source.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`));
         if (code) vm.runInContext(ts.transpile(code[0]), c);
     }
@@ -51,6 +51,24 @@ test('incomplete input retries then publishes a new frame without unlocking the 
     assert.equal(c.pixelLocked, true);
     assert.equal(els.get('btn-copy').disabled, false);
     assert.equal(els.get('btn-save').disabled, false);
+});
+
+test('refresh hides raw samples from stale frame then publishes exact new buffer', async () => {
+    let resolve;
+    const { c, previous, els } = makeHarness(() => new Promise(r => { resolve = r; }));
+    previous.maxVal = 65535;
+    previous.sourceBytes = Uint8Array.of(0x80,0,0,1,0xff,0xff);
+    c.setLoadState('loaded');
+    assert.equal(els.get('raw-pixel').hidden, false);
+    const refresh = c.handlePpmUri('file', 'image.ppm');
+    assert.equal(els.get('raw-pixel').hidden, true);
+    assert.equal(els.get('btn-copy').disabled, true);
+    const next = {...pixels(127),maxVal:65535,sourceBytes:Uint8Array.of(0x80,1,0,1,0xff,0xff)};
+    resolve(next);
+    await refresh;
+    assert.equal(els.get('raw-pixel').hidden, false);
+    assert.equal(c.imageData.sourceBytes, next.sourceBytes);
+    assert.equal(els.get('info-maxval').textContent, '65535');
 });
 
 test('permanent failure keeps the old image, labels it stale and disables its actions', async () => {

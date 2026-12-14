@@ -3,6 +3,7 @@ use wasm_bindgen::prelude::*;
 /// Prevent hostile dimensions from allocating excessive memory in the browser.
 /// 32 Mi pixels require 128 MiB for the RGBA output before canvas overhead.
 const MAX_PIXELS: usize = 32 * 1024 * 1024;
+const RAW_P3_STRIDE: usize = 256;
 
 // Netpbm includes vertical tabs; Rust's ASCII whitespace predicate does not.
 fn is_ppm_whitespace(byte: u8) -> bool {
@@ -84,6 +85,8 @@ struct PpmImageInner {
     pixels: Vec<u8>,
     ppm_type: String,
     max_val: u32,
+    raster_offset: usize,
+    raw_offsets: Vec<u32>,
 }
 
 /// Core parse logic returning Result<String> for testability on native targets.
@@ -139,6 +142,7 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
         .checked_mul(4)
         .ok_or_else(|| "RGBA buffer size overflow".to_string())?;
     let mut pixels = Vec::with_capacity(rgba_bytes);
+    let mut raw_offsets = Vec::new();
 
     if is_binary {
         // P6: binary pixel data (raw bytes, not UTF-8)
@@ -203,7 +207,11 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
             .map_err(|e| format!("Invalid UTF-8 in pixel data: {}", e))?;
         let mut acursor = 0;
 
-        for _ in 0..pixel_count {
+        for pixel in 0..pixel_count {
+            if max_val != 255 && pixel % RAW_P3_STRIDE == 0 {
+                raw_offsets.push(u32::try_from(cursor + acursor)
+                    .map_err(|_| "P3 raster offset exceeds supported range".to_string())?);
+            }
             let r = read_ascii_u32(text, &mut acursor)?;
             let g = read_ascii_u32(text, &mut acursor)?;
             let b = read_ascii_u32(text, &mut acursor)?;
@@ -234,6 +242,8 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
         pixels,
         ppm_type: magic,
         max_val,
+        raster_offset: cursor,
+        raw_offsets,
     })
 }
 
@@ -245,6 +255,8 @@ pub struct PpmImage {
     pixels: Vec<u8>,
     ppm_type: String,
     max_val: u32,
+    raster_offset: usize,
+    raw_offsets: Vec<u32>,
 }
 
 #[wasm_bindgen]
@@ -272,6 +284,17 @@ impl PpmImage {
     }
 
     #[wasm_bindgen(getter)]
+    pub fn raster_offset(&self) -> usize {
+        self.raster_offset
+    }
+
+    /// Sparse cursors into the original P3 buffer, not a second pixel array.
+    #[wasm_bindgen]
+    pub fn take_raw_offsets(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.raw_offsets)
+    }
+
+    #[wasm_bindgen(getter)]
     pub fn ppm_type(&self) -> String {
         self.ppm_type.clone()
     }
@@ -290,6 +313,8 @@ impl PpmImage {
             pixels: inner.pixels,
             ppm_type: inner.ppm_type,
             max_val: inner.max_val,
+            raster_offset: inner.raster_offset,
+            raw_offsets: inner.raw_offsets,
         }
     }
 }

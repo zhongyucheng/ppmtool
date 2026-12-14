@@ -50,3 +50,28 @@ test('worker marks a short raster as retryable, but not an invalid format', asyn
     }
 });
 
+
+test('maxval other than 255 returns the original raster buffer and only sparse offsets', async () => {
+    const wasmBytes = new ArrayBuffer(4);
+    const bytes = new ArrayBuffer(32);
+    const pixels = Uint8Array.of(127,0,255,255);
+    const rawOffsets = Uint32Array.of(13);
+    const mockedWasm = { default: async () => {}, parse_ppm(input) {
+        assert.equal(input.buffer,bytes);
+        return { width:1,height:1,ppm_type:'P3',max_val:65535,raster_offset:13,
+            take_pixels:()=>pixels,take_raw_offsets:()=>rawOffsets,free(){} };
+    } };
+    const self = { postMessage(data,transfer) {
+        assert.equal(data.sourceBytes.buffer, bytes);
+        assert.equal(data.rasterOffset,13);
+        assert.equal(data.rawOffsets,rawOffsets);
+        assert.equal(transfer.length,3);
+        assert.equal(transfer[0],pixels.buffer);
+        assert.equal(transfer[1],bytes);
+        assert.equal(transfer[2],rawOffsets.buffer);
+    } };
+    const code=fs.readFileSync('src/webview/worker.ts','utf8')
+        .replace(/^import .*?;\r?\n/, 'const { default: initWasm, parse_ppm } = mockedWasm;\n');
+    vm.runInNewContext(ts.transpile(code),{self,mockedWasm,Uint8Array});
+    await self.onmessage({data:{bytes,wasmBytes}});
+});

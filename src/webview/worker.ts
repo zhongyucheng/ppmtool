@@ -6,12 +6,22 @@ const workerScope = self as unknown as {
     postMessage: (message: unknown, transfer: Transferable[]) => void;
 };
 workerScope.onmessage = async ({ data }) => {
-    let image: any;
+    let image: ReturnType<typeof parse_ppm> | undefined;
     try {
         await initWasm({ module_or_path: data.wasmBytes });
-        image = parse_ppm(new Uint8Array(data.bytes));
-        const pixels: Uint8Array = image.take_pixels();
-        workerScope.postMessage({ width: image.width, height: image.height, ppmType: image.ppm_type, maxVal: image.max_val, pixels }, [pixels.buffer as ArrayBuffer]);
+        const sourceBytes = new Uint8Array(data.bytes);
+        image = parse_ppm(sourceBytes);
+        const pixels = image.take_pixels();
+        const display = { width: image.width, height: image.height, ppmType: image.ppm_type, maxVal: image.max_val, pixels };
+        const transfer = [pixels.buffer as ArrayBuffer];
+        if (image.max_val === 255) {
+            workerScope.postMessage(display, transfer);
+        } else {
+            // Return the original transferred buffer; do not clone the raster.
+            const rawOffsets = image.take_raw_offsets();
+            transfer.push(data.bytes, rawOffsets.buffer as ArrayBuffer);
+            workerScope.postMessage({ ...display, sourceBytes, rasterOffset: image.raster_offset, rawOffsets }, transfer);
+        }
     } catch (error) {
         const message = String(error);
         // The parser distinguishes a short raster (including a short P3 token stream)
