@@ -751,19 +751,22 @@ function setupCanvasEvents() {
 
     // Touch support
     let lastTouchDist = 0;
-    canvas.addEventListener('touchstart', (e) => {
-        if (e.touches.length === 1) {
-            isDragging = true;
-            dragStartX = e.touches[0].clientX;
-            dragStartY = e.touches[0].clientY;
+    const beginTouchGesture = (touches: TouchList) => {
+        isDragging = touches.length === 1;
+        lastTouchDist = 0;
+        if (isDragging) {
+            // Rebase at the current transform, including when a pinch loses a finger.
+            dragStartX = touches[0].clientX;
+            dragStartY = touches[0].clientY;
             dragOffsetX = offsetX;
             dragOffsetY = offsetY;
-        } else if (e.touches.length === 2) {
-            isDragging = false;
-            const dx = e.touches[0].clientX - e.touches[1].clientX;
-            const dy = e.touches[0].clientY - e.touches[1].clientY;
-            lastTouchDist = Math.sqrt(dx * dx + dy * dy);
+        } else if (touches.length === 2) {
+            lastTouchDist = Math.hypot(touches[0].clientX - touches[1].clientX,
+                touches[0].clientY - touches[1].clientY);
         }
+    };
+    canvas.addEventListener('touchstart', (e) => {
+        beginTouchGesture(e.touches);
         e.preventDefault();
     }, { passive: false });
 
@@ -775,7 +778,12 @@ function setupCanvasEvents() {
         } else if (e.touches.length === 2 && imageData) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
             const dy = e.touches[0].clientY - e.touches[1].clientY;
-            const dist = Math.sqrt(dx * dx + dy * dy);
+            const dist = Math.hypot(dx, dy);
+            if (dist === 0 || lastTouchDist === 0) {
+                lastTouchDist = dist;
+                e.preventDefault();
+                return;
+            }
             const zoomFactor = dist / lastTouchDist;
             const newScale = Math.max(0.01, Math.min(100, scale * zoomFactor));
 
@@ -794,8 +802,12 @@ function setupCanvasEvents() {
         e.preventDefault();
     }, { passive: false });
 
-    canvas.addEventListener('touchend', () => {
+    canvas.addEventListener('touchend', (e) => {
+        beginTouchGesture(e.touches);
+    });
+    canvas.addEventListener('touchcancel', () => {
         isDragging = false;
+        lastTouchDist = 0;
     });
 }
 
