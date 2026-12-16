@@ -18,15 +18,20 @@ function makeHarness() {
     const source = readFileSync('src/webview/main.ts', 'utf8');
     const code = source.match(/function setupCanvasEvents\([^]*?\n\}/)[0];
     vm.runInContext(ts.transpile(code) + '\nsetupCanvasEvents();', c);
-    return {
+    const h = {
         c,
         event(name, ...coords) {
+            h.mixed(name, coords, coords);
+        },
+        mixed(name, all, target) {
+            const points = list => list.map(([clientX, clientY]) => ({ clientX, clientY }));
             handlers[name]?.({
-                touches: coords.map(([clientX, clientY]) => ({ clientX, clientY })),
+                touches: points(all), targetTouches: points(target),
                 preventDefault() {},
             });
         },
     };
+    return h;
 }
 
 test('a remaining finger immediately continues panning after a pinch without jumping', () => {
@@ -67,4 +72,15 @@ test('a zero-distance pinch does not poison the canvas transform', () => {
     event('touchmove', [20, 20], [30, 20]);
     event('touchmove', [15, 20], [35, 20]);
     assert.equal(c.scale, 2);
+});
+
+test('touches outside the canvas cannot pinch or keep a canvas drag active', () => {
+    const h = makeHarness();
+    const canvasFinger = [20, 20], toolbarFinger = [80, 80];
+    h.event('touchstart', canvasFinger);
+    h.mixed('touchmove', [[30, 24], toolbarFinger], [[30, 24]]);
+    assert.equal(h.c.scale, 1);
+    assert.equal(h.c.offsetX, 10);
+    h.mixed('touchend', [toolbarFinger], []);
+    assert.equal(h.c.isDragging, false);
 });
