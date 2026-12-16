@@ -751,37 +751,45 @@ function setupCanvasEvents() {
 
     // Touch support
     let lastTouchDist = 0;
-    canvas.addEventListener('touchstart', (e) => {
-        if (e.touches.length === 1) {
-            isDragging = true;
-            dragStartX = e.touches[0].clientX;
-            dragStartY = e.touches[0].clientY;
+    const beginTouchGesture = (touches: TouchList) => {
+        isDragging = touches.length === 1;
+        lastTouchDist = 0;
+        if (isDragging) {
+            // Rebase at the current transform, including when a pinch loses a finger.
+            dragStartX = touches[0].clientX;
+            dragStartY = touches[0].clientY;
             dragOffsetX = offsetX;
             dragOffsetY = offsetY;
-        } else if (e.touches.length === 2) {
-            isDragging = false;
-            const dx = e.touches[0].clientX - e.touches[1].clientX;
-            const dy = e.touches[0].clientY - e.touches[1].clientY;
-            lastTouchDist = Math.sqrt(dx * dx + dy * dy);
+        } else if (touches.length === 2) {
+            lastTouchDist = Math.hypot(touches[0].clientX - touches[1].clientX,
+                touches[0].clientY - touches[1].clientY);
         }
+    };
+    canvas.addEventListener('touchstart', (e) => {
+        beginTouchGesture(e.targetTouches);
         e.preventDefault();
     }, { passive: false });
 
     canvas.addEventListener('touchmove', (e) => {
-        if (e.touches.length === 1 && isDragging) {
-            offsetX = dragOffsetX + (e.touches[0].clientX - dragStartX);
-            offsetY = dragOffsetY + (e.touches[0].clientY - dragStartY);
+        if (e.targetTouches.length === 1 && isDragging) {
+            offsetX = dragOffsetX + (e.targetTouches[0].clientX - dragStartX);
+            offsetY = dragOffsetY + (e.targetTouches[0].clientY - dragStartY);
             requestRender();
-        } else if (e.touches.length === 2 && imageData) {
-            const dx = e.touches[0].clientX - e.touches[1].clientX;
-            const dy = e.touches[0].clientY - e.touches[1].clientY;
-            const dist = Math.sqrt(dx * dx + dy * dy);
+        } else if (e.targetTouches.length === 2 && imageData) {
+            const dx = e.targetTouches[0].clientX - e.targetTouches[1].clientX;
+            const dy = e.targetTouches[0].clientY - e.targetTouches[1].clientY;
+            const dist = Math.hypot(dx, dy);
+            if (dist === 0 || lastTouchDist === 0) {
+                lastTouchDist = dist;
+                e.preventDefault();
+                return;
+            }
             const zoomFactor = dist / lastTouchDist;
             const newScale = Math.max(0.01, Math.min(100, scale * zoomFactor));
 
             const rect = canvas.getBoundingClientRect();
-            const cx = localPaneX((e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left);
-            const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+            const cx = localPaneX((e.targetTouches[0].clientX + e.targetTouches[1].clientX) / 2 - rect.left);
+            const cy = (e.targetTouches[0].clientY + e.targetTouches[1].clientY) / 2 - rect.top;
 
             offsetX = cx - (cx - offsetX) * (newScale / scale);
             offsetY = cy - (cy - offsetY) * (newScale / scale);
@@ -794,8 +802,12 @@ function setupCanvasEvents() {
         e.preventDefault();
     }, { passive: false });
 
-    canvas.addEventListener('touchend', () => {
+    canvas.addEventListener('touchend', (e) => {
+        beginTouchGesture(e.targetTouches);
+    });
+    canvas.addEventListener('touchcancel', () => {
         isDragging = false;
+        lastTouchDist = 0;
     });
 }
 
