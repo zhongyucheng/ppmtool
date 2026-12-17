@@ -1,21 +1,14 @@
 name: Publish verified VSIX to Marketplace
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing stable release tag (vX.Y.Z)
-        required: true
-        type: string
-      verify_run_id:
-        description: Successful tag-push run ID from verify.yml
-        required: true
-        type: string
+  workflow_run:
+    workflows: [Verify extension package]
+    types: [completed]
 
 permissions: {}
 
 jobs:
   qualify:
-    if: github.repository == 'zhongyucheng/ppmtool' && github.ref == 'refs/heads/main'
+    if: github.repository == 'zhongyucheng/ppmtool' && github.ref == 'refs/heads/main' && startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
     permissions:
       contents: read
       actions: read
@@ -23,6 +16,8 @@ jobs:
     outputs:
       run: ${{ steps.gate.outputs.run }}
       file: ${{ steps.gate.outputs.file }}
+      artifact: ${{ steps.gate.outputs.artifact }}
+      digest: ${{ steps.gate.outputs.digest }}
     steps:
       - name: Match tag, commit and exact dual-platform verification run
         id: gate
@@ -30,12 +25,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag }}
-          RUN: ${{ inputs.verify_run_id }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          RUN: ${{ github.event.workflow_run.id }}
+          HEAD: ${{ github.event.workflow_run.head_sha }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "$RUN" =~ ^[1-9][0-9]*$ ]]
+          # Migration floor: 0.2.0 and earlier were already handled before automation.
+          [[ "$TAG" != v0.0.* && "$TAG" != v0.1.* && "$TAG" != v0.2.0 ]]
+          [[ "$HEAD" =~ ^[0-9a-f]{40}$ && "$ATTEMPT" =~ ^[1-9][0-9]*$ ]]
           obj="$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq .object)"
           while [[ "$(jq -r .type <<< "$obj")" == tag ]]; do
             sha="$(jq -r .sha <<< "$obj")"
@@ -43,6 +43,7 @@ jobs:
           done
           [[ "$(jq -r .type <<< "$obj")" == commit ]]
           sha="$(jq -r .sha <<< "$obj")"
+          [[ "$sha" == "$HEAD" ]]
           run="$(gh api "repos/$REPO/actions/runs/$RUN")"
           jq -e --arg tag "$TAG" --arg sha "$sha" --arg repo "$REPO" '
             .event == "push" and .head_branch == $tag and .head_sha == $sha
@@ -51,13 +52,34 @@ jobs:
             and .status == "completed" and .conclusion == "success"
           ' <<< "$run" >/dev/null
           attempt="$(jq -r .run_attempt <<< "$run")"
+          [[ "$attempt" == "$ATTEMPT" ]]
           gh api "repos/$REPO/actions/runs/$RUN/attempts/$attempt/jobs" |
             jq -e '([.jobs[] | select(.conclusion == "success") | .name]) |
-              index("verify (ubuntu-latest)") != null and index("verify (windows-latest)") != null' >/dev/null
+              index("verify (ubuntu-latest)") != null and index("verify (windows-latest)") != null
+                and index("release") != null' >/dev/null
+          started="$(jq -er .run_started_at <<< "$run")"
+          artifact="$(gh api "repos/$REPO/actions/runs/$RUN/artifacts?name=ppm-preview-vsix" |
+            jq -er --arg started "$started" --arg sha "$sha" --argjson run "$RUN" '
+              [.artifacts[] | select(.name == "ppm-preview-vsix" and .expired == false
+                and .workflow_run.id == $run and .workflow_run.head_sha == $sha
+                and .created_at >= $started)] | if length == 1 then .[0].id else error("No unique artifact for this attempt") end')"
+          [[ "$artifact" =~ ^[1-9][0-9]*$ ]]
+          file="ppm-preview-${TAG#v}.vsix"
+          digest="$(gh api "repos/$REPO/releases/tags/$TAG" |
+            jq -er --arg tag "$TAG" --arg file "$file" '
+              select(.tag_name == $tag and .draft == false and .prerelease == false)
+              | [.assets[] | select(.name == $file and .state == "uploaded") | .digest]
+              | if length == 1 then .[0] else error("No unique published VSIX") end')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'digest=%s\n' "${digest#sha256:}" >> "$GITHUB_OUTPUT"
+          printf 'artifact=%s\n' "$artifact" >> "$GITHUB_OUTPUT"
           printf 'run=%s\nfile=ppm-preview-%s.vsix\n' "$RUN" "${TAG#v}" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: qualify
+    concurrency:
+      group: marketplace-${{ needs.qualify.outputs.file }}
+      cancel-in-progress: false
     environment: marketplace
     runs-on: ubuntu-latest
     permissions:
@@ -66,7 +88,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: ppm-preview-vsix
+          artifact-ids: ${{ needs.qualify.outputs.artifact }}
           path: release-assets
           github-token: ${{ github.token }}
           run-id: ${{ needs.qualify.outputs.run }}
@@ -78,10 +100,31 @@ jobs:
         shell: bash
         env:
           FILE: ${{ needs.qualify.outputs.file }}
+          RELEASE_DIGEST: ${{ needs.qualify.outputs.digest }}
         run: |
           set -euo pipefail
           cd release-assets
           [[ "$(wc -l < SHA256SUMS.txt)" == 1 ]]
           [[ "$(awk '{print $2}' SHA256SUMS.txt)" == "$FILE" ]]
           sha256sum --strict --check SHA256SUMS.txt
+          [[ "$RELEASE_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$RELEASE_DIGEST" "$FILE" | sha256sum --strict --check
+          # Check once inside the per-version concurrency group. Lookup errors block publishing.
+          version="${FILE#ppm-preview-}"
+          version="${version%.vsix}"
+          npx --yes @vscode/vsce@4.1.1 show zhongyucheng.ppm-preview --json |
+            node -e '
+              const stable = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+              const result = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+              if (result.extensionName !== "ppm-preview" || result.publisher?.publisherName !== "zhongyucheng" ||
+                  !Array.isArray(result.versions)) throw Error("Unexpected Marketplace response");
+              const wanted = process.argv[1].split(".").map(BigInt);
+              const newerOrEqual = (version) => {
+                const current = version.split(".").map(BigInt);
+                const difference = current.findIndex((part, i) => part !== wanted[i]);
+                return difference === -1 || current[difference] > wanted[difference];
+              };
+              const versions = result.versions.map(({version}) => version).filter(v => stable.test(v));
+              if (!versions.length || versions.some(newerOrEqual)) throw Error("Marketplace version is not newer");
+            ' "$version"
           npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "$FILE"
