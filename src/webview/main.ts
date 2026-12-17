@@ -1,5 +1,5 @@
 import { normalizeCoordinateSettings, transformCoordinates } from './coordinates';
-import { formatClipboardPixel, rawDelta, readRawRgb, type SampleImage } from './rawSamples';
+import { formatClipboardPixel, rawDelta, readRawAlpha, readRawRgb, type SampleImage } from './rawSamples';
 
 // PPM Preview Webview - Main Logic
 // Handles WASM loading, Canvas rendering, zoom/pan, crosshair, pixel info, i18n, and compact inspector
@@ -13,7 +13,7 @@ type Lang = 'zh' | 'en';
 
 const translations: Record<Lang, Record<string, string>> = {
     en: {
-        compare: 'Compare PPM…', closeComparison: 'Close comparison', comparisonLoading: 'Loading comparison…', comparisonError: 'Could not load comparison', comparisonSize: 'Comparison requires the same pixel dimensions as the original.',
+        compare: 'Compare Netpbm…', closeComparison: 'Close comparison', comparisonLoading: 'Loading comparison…', comparisonError: 'Could not load comparison', comparisonSize: 'Comparison requires the same pixel dimensions as the original.',
         coordinates: 'Coordinate system', origin: 'Origin',
         topLeft: 'Top left', topRight: 'Top right', bottomLeft: 'Bottom left', bottomRight: 'Bottom right', center: 'Center',
         xPositive: 'Positive X', yPositive: 'Positive Y', right: 'Right →', left: 'Left ←', down: 'Down ↓', up: 'Up ↑',
@@ -55,7 +55,7 @@ const translations: Record<Lang, Record<string, string>> = {
         failedToCopy: 'Failed to copy',
     },
     zh: {
-        compare: '对比 PPM…', closeComparison: '关闭对比', comparisonLoading: '正在加载对比图…', comparisonError: '无法加载对比图', comparisonSize: '对比图须与原图像素尺寸一致。',
+        compare: '对比 Netpbm…', closeComparison: '关闭对比', comparisonLoading: '正在加载对比图…', comparisonError: '无法加载对比图', comparisonSize: '对比图须与原图像素尺寸一致。',
         coordinates: '坐标参考系', origin: '参考原点',
         topLeft: '左上角', topRight: '右上角', bottomLeft: '左下角', bottomRight: '右下角', center: '中心',
         xPositive: 'X 正方向', yPositive: 'Y 正方向', right: '向右 →', left: '向左 ←', down: '向下 ↓', up: '向上 ↑',
@@ -430,6 +430,9 @@ function clearComparison() {
 function updateRawVisibility(loaded: boolean) {
     const distinctScale = Boolean(imageData && (imageData.maxVal !== 255 ||
         (comparison && comparison.data.maxVal !== 255)));
+    const alpha = document.getElementById('pixel-alpha');
+    if (alpha) alpha.hidden = !loaded || imageData?.ppmType !== 'P7' ||
+        (imageData.rasterDepth !== 2 && imageData.rasterDepth !== 4);
     document.getElementById('raw-pixel')!.hidden = !loaded || !distinctScale;
     document.getElementById('comparison-raw')!.hidden = !loaded || !comparison || !distinctScale;
 }
@@ -460,12 +463,27 @@ function updateComparisonSample(pos: { x: number; y: number } | null) {
     const right = b.pixels.subarray(index, index + 3);
     const delta = Array.from(right, (v, i) => v - left[i]);
     readout.textContent = '' + Array.from(right).join(' ') + '  ·  Δ(B−A) ' + delta.join(' ');
+    const leftAlpha = a.pixels[index + 3];
+    const rightAlpha = b.pixels[index + 3];
+    const aHasAlpha = a.ppmType === 'P7' && (a.rasterDepth === 2 || a.rasterDepth === 4);
+    const bHasAlpha = b.ppmType === 'P7' && (b.rasterDepth === 2 || b.rasterDepth === 4);
+    if (aHasAlpha || bHasAlpha || leftAlpha !== 255 || rightAlpha !== 255) {
+        readout.textContent += '  ·  α ' + leftAlpha + ' → ' + rightAlpha + '  ·  Δα ' + (rightAlpha - leftAlpha);
+    }
     if (a.maxVal !== 255 || b.maxVal !== 255) {
         const raw = readRawRgb(b, pos.x, pos.y);
         const difference = rawDelta(a, b, pos.x, pos.y);
         rawReadout.textContent = raw ? raw.join(' ') + ' / ' + b.maxVal +
             (difference ? '  ·  Δ(B−A) ' + difference.join(' ')
                 : a.maxVal !== b.maxVal ? '  ·  ' + t('differentMaxval') : '') : '—';
+        const leftRawAlpha = aHasAlpha ? readRawAlpha(a, pos.x, pos.y) : null;
+        const rightRawAlpha = bHasAlpha ? readRawAlpha(b, pos.x, pos.y) : null;
+        if (leftRawAlpha !== null || rightRawAlpha !== null) {
+            rawReadout.textContent += '  ·  α ' + (leftRawAlpha ?? '—') + ' → ' + (rightRawAlpha ?? '—');
+            if (a.maxVal === b.maxVal && leftRawAlpha !== null && rightRawAlpha !== null) {
+                rawReadout.textContent += '  ·  Δα ' + (rightRawAlpha - leftRawAlpha);
+            }
+        }
     }
 }
 
@@ -622,6 +640,15 @@ function updatePixelInfo(sx: number, sy: number, retained?: { x: number; y: numb
     if (retained === undefined && (pos === selectedPixel ||
         (pos && selectedPixel && pos.x === selectedPixel.x && pos.y === selectedPixel.y))) return;
     selectedPixel = pos;
+    if (imageData?.ppmType === 'P7') {
+        const alpha = document.getElementById('pixel-alpha');
+        if (alpha) {
+            const raw = pos ? readRawAlpha(imageData, pos.x, pos.y) : null;
+            alpha.textContent = raw === null || !pos ? 'α —' : 'α ' +
+                imageData.pixels[(pos.y * imageData.width + pos.x) * 4 + 3] +
+                (imageData.maxVal === 255 ? '' : '  ·  α ' + raw + ' / ' + imageData.maxVal);
+        }
+    }
     if (imageData?.maxVal !== 255 || (comparison && comparison.data.maxVal !== 255)) updateRawPrimary(pos);
     if (comparison) updateComparisonSample(pos);
     if (pos && imageData) {

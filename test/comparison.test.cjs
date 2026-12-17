@@ -59,3 +59,20 @@ test('comparison distinguishes 16-bit native values from display and forbids unl
     context.updateComparisonSample({x:0,y:0});
     assert.equal(elements.get('comparison-raw-values').textContent, '32769 1 65535 / 65535  ·  differentMaxval');
 });
+
+test('PAM comparison reports exact alpha difference even when displayed delta is zero', () => {
+    const helper={};
+    new Function('exports',ts.transpile(fs.readFileSync('src/webview/rawSamples.ts','utf8'),{module:ts.ModuleKind.CommonJS}))(helper);
+    const elements=new Map();
+    const img=low=>({width:1,height:1,ppmType:'P7',maxVal:65535,rasterDepth:2,rasterOffset:0,
+        pixels:Uint8Array.of(0,0,0,127),sourceBytes:Uint8Array.of(0,0,128,low)});
+    const context={...helper,imageData:img(0),comparison:{data:img(1)},t:key=>key,
+        document:{getElementById(id){if(!elements.has(id))elements.set(id,{});return elements.get(id);}}};
+    vm.runInNewContext(ts.transpile(code),context);
+    context.updateComparisonSample({x:0,y:0});
+    assert.match(elements.get('comparison-values').textContent,/α 127 → 127  ·  Δα 0/);
+    assert.match(elements.get('comparison-raw-values').textContent,/α 32768 → 32769  ·  Δα 1/);
+    context.comparison.data={...img(1),maxVal:32769};
+    context.updateComparisonSample({x:0,y:0});
+    assert.doesNotMatch(elements.get('comparison-raw-values').textContent,/Δα/);
+});

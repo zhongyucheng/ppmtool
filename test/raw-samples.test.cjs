@@ -34,3 +34,29 @@ test('P3 sparse offsets bound rescan and work across the checkpoint',()=>{
     assert.deepEqual(sample.readRawRgb(image,255,0),[32768,1,65535]);
     assert.deepEqual(sample.readRawRgb(image,256,0),[32769,2,65534]);
 });
+
+test('new grayscale, bitmap and PAM layouts preserve native values', () => {
+    const { readRawRgb, rawDelta } = sample;
+    const base = {width: 1, height: 1, maxVal:65535,pixels:Uint8Array.of(127,127,127,32),rasterOffset:0};
+    assert.deepEqual(Array.from(readRawRgb({...base,ppmType:'P5',sourceBytes:Uint8Array.of(0x80,0x01)},0,0)),[32769,32769,32769]);
+    assert.deepEqual(Array.from(readRawRgb({...base,ppmType:'P2',rawOffsets:Uint32Array.of(0),sourceBytes:Buffer.from('32770 # comment')},0,0)),[32770,32770,32770]);
+    assert.deepEqual(Array.from(readRawRgb({...base,ppmType:'P7',rasterDepth:2,sourceBytes:Uint8Array.of(0x80,2,0x11,2)},0,0)),[32770,32770,32770]);
+    assert.deepEqual(Array.from(readRawRgb({...base,ppmType:'P7',rasterDepth:4,sourceBytes:Uint8Array.of(0,1,0,2,0,3,0,4)},0,0)),[1,2,3]);
+    const bitmap={...base,ppmType:'P4',maxVal:1,pixels:Uint8Array.of(0,0,0,255)};
+    assert.deepEqual(Array.from(readRawRgb(bitmap,0,0)),[1,1,1]);
+    assert.equal(rawDelta(bitmap,{...bitmap,ppmType:'P7'},0,0),null);
+});
+
+test('PAM high-bit alpha retains the exact sample despite equal display alpha',()=>{
+    const {readRawAlpha, formatClipboardPixel}=sample;
+    const image={width:1,height:1,ppmType:'P7',rasterDepth:4,rasterOffset:0,maxVal:65535,
+        pixels:Uint8Array.of(240,80,32,127),sourceBytes:Uint8Array.of(0,0,0,0,0,0,128,0)};
+    const adjacent={...image,sourceBytes:Uint8Array.of(0,0,0,0,0,0,128,1)};
+    assert.equal(readRawAlpha(image,0,0),32768);
+    assert.equal(readRawAlpha(adjacent,0,0),32769);
+    assert.equal(readRawAlpha(adjacent,0,0)-readRawAlpha(image,0,0),1);
+    assert.equal(readRawAlpha({...image,ppmType:'P6'},0,0),null);
+    assert.equal(readRawAlpha({...image,rasterDepth:2,sourceBytes:Uint8Array.of(0,0,128,1)},0,0),32769);
+    assert.match(formatClipboardPixel(adjacent,0,0,0,0),/Display Alpha: 127\nRaw Alpha \(Maxval 65535\): 32769/);
+    assert.match(formatClipboardPixel({...image,maxVal:255,pixels:Uint8Array.of(240,80,32,255)},0,0,0,0),/\nAlpha: 255$/);
+});
