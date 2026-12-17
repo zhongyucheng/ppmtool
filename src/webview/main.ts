@@ -1,5 +1,5 @@
 import { normalizeCoordinateSettings, transformCoordinates } from './coordinates';
-import { formatClipboardPixel, rawDelta, readRawRgb, type SampleImage } from './rawSamples';
+import { formatClipboardPixel, rawDelta, readRawAlpha, readRawRgb, type SampleImage } from './rawSamples';
 
 // PPM Preview Webview - Main Logic
 // Handles WASM loading, Canvas rendering, zoom/pan, crosshair, pixel info, i18n, and compact inspector
@@ -430,6 +430,9 @@ function clearComparison() {
 function updateRawVisibility(loaded: boolean) {
     const distinctScale = Boolean(imageData && (imageData.maxVal !== 255 ||
         (comparison && comparison.data.maxVal !== 255)));
+    const alpha = document.getElementById('pixel-alpha');
+    if (alpha) alpha.hidden = !loaded || imageData?.ppmType !== 'P7' ||
+        (imageData.rasterDepth !== 2 && imageData.rasterDepth !== 4);
     document.getElementById('raw-pixel')!.hidden = !loaded || !distinctScale;
     document.getElementById('comparison-raw')!.hidden = !loaded || !comparison || !distinctScale;
 }
@@ -462,7 +465,9 @@ function updateComparisonSample(pos: { x: number; y: number } | null) {
     readout.textContent = '' + Array.from(right).join(' ') + '  ·  Δ(B−A) ' + delta.join(' ');
     const leftAlpha = a.pixels[index + 3];
     const rightAlpha = b.pixels[index + 3];
-    if (leftAlpha !== 255 || rightAlpha !== 255) {
+    const aHasAlpha = a.ppmType === 'P7' && (a.rasterDepth === 2 || a.rasterDepth === 4);
+    const bHasAlpha = b.ppmType === 'P7' && (b.rasterDepth === 2 || b.rasterDepth === 4);
+    if (aHasAlpha || bHasAlpha || leftAlpha !== 255 || rightAlpha !== 255) {
         readout.textContent += '  ·  α ' + leftAlpha + ' → ' + rightAlpha + '  ·  Δα ' + (rightAlpha - leftAlpha);
     }
     if (a.maxVal !== 255 || b.maxVal !== 255) {
@@ -471,6 +476,14 @@ function updateComparisonSample(pos: { x: number; y: number } | null) {
         rawReadout.textContent = raw ? raw.join(' ') + ' / ' + b.maxVal +
             (difference ? '  ·  Δ(B−A) ' + difference.join(' ')
                 : a.maxVal !== b.maxVal ? '  ·  ' + t('differentMaxval') : '') : '—';
+        const leftRawAlpha = aHasAlpha ? readRawAlpha(a, pos.x, pos.y) : null;
+        const rightRawAlpha = bHasAlpha ? readRawAlpha(b, pos.x, pos.y) : null;
+        if (leftRawAlpha !== null || rightRawAlpha !== null) {
+            rawReadout.textContent += '  ·  α ' + (leftRawAlpha ?? '—') + ' → ' + (rightRawAlpha ?? '—');
+            if (a.maxVal === b.maxVal && leftRawAlpha !== null && rightRawAlpha !== null) {
+                rawReadout.textContent += '  ·  Δα ' + (rightRawAlpha - leftRawAlpha);
+            }
+        }
     }
 }
 
@@ -627,6 +640,15 @@ function updatePixelInfo(sx: number, sy: number, retained?: { x: number; y: numb
     if (retained === undefined && (pos === selectedPixel ||
         (pos && selectedPixel && pos.x === selectedPixel.x && pos.y === selectedPixel.y))) return;
     selectedPixel = pos;
+    if (imageData?.ppmType === 'P7') {
+        const alpha = document.getElementById('pixel-alpha');
+        if (alpha) {
+            const raw = pos ? readRawAlpha(imageData, pos.x, pos.y) : null;
+            alpha.textContent = raw === null || !pos ? 'α —' : 'α ' +
+                imageData.pixels[(pos.y * imageData.width + pos.x) * 4 + 3] +
+                (imageData.maxVal === 255 ? '' : '  ·  α ' + raw + ' / ' + imageData.maxVal);
+        }
+    }
     if (imageData?.maxVal !== 255 || (comparison && comparison.data.maxVal !== 255)) updateRawPrimary(pos);
     if (comparison) updateComparisonSample(pos);
     if (pos && imageData) {

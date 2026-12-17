@@ -51,6 +51,11 @@ pub(super) fn parse(
     let raster = &data[cursor..];
     let scale = |v| (v * 255 / max_val) as u8;
     if ascii {
+        // Every plain pixel needs at least one byte. Reject the obvious short
+        // case before allocating a potentially large decoded buffer.
+        if raster.len() < count {
+            return Err("Insufficient plain bitmap/graymap data".into());
+        }
         let text = std::str::from_utf8(raster).map_err(|_| "Invalid UTF-8 in Netpbm raster")?;
         let mut i = 0;
         pixels = Vec::with_capacity(count * 4);

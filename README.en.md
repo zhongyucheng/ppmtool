@@ -1,6 +1,6 @@
 # PPM Image Preview
 
-Supports Netpbm P1/P4 (PBM), P2/P5 (PGM), P3/P6 (PPM), and P7 (PAM) BLACKANDWHITE, GRAYSCALE, RGB and their _ALPHA tuples. Open .pbm, .pgm, .ppm, .pam or .pnm; the file magic chooses the decoder. The preview and PNG use 8-bit channels and retain transparency.
+Supports Netpbm P1/P4 (PBM), P2/P5 (PGM), P3/P6 (PPM), and P7 (PAM) BLACKANDWHITE, GRAYSCALE, RGB and their _ALPHA tuples. Open .pbm, .pgm, .ppm, .pam or .pnm; the file magic chooses the decoder. Pixel inspection and copying retain native PAM alpha values. Display and PNG use normalized 8-bit channels and retain transparency, not the original bit depth.
 
 English | [简体中文](README.md)
 

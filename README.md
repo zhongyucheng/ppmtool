@@ -1,6 +1,6 @@
 # PPM Image Preview
 
-支持 Netpbm P1/P4 (PBM)、P2/P5 (PGM)、P3/P6 (PPM) 以及 P7 (PAM) 的 BLACKANDWHITE、GRAYSCALE、RGB 及其 _ALPHA 元组。可打开 .pbm、.pgm、.ppm、.pam、.pnm 文件，以文件头而非后缀识别格式。PNG 保留透明度；显示和 PNG 使用 8 位通道。
+支持 Netpbm P1/P4 (PBM)、P2/P5 (PGM)、P3/P6 (PPM) 以及 P7 (PAM) 的 BLACKANDWHITE、GRAYSCALE、RGB 及其 _ALPHA 元组。可打开 .pbm、.pgm、.ppm、.pam、.pnm 文件，以文件头而非后缀识别格式。像素检查和复制保留 PAM 原始 Alpha；显示和 PNG 会将各通道归一化为 8 位，保留透明度但不是原始位深。
 
 [English](README.en.md) | 简体中文
 

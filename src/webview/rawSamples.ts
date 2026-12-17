@@ -70,6 +70,22 @@ export function readRawRgb(image: SampleImage, x: number, y: number): Rgb | null
     return channels === 1 ? [rgb[0], rgb[0], rgb[0]] : rgb;
 }
 
+/** Exact PAM alpha sample, before 8-bit display/PNG normalization. */
+export function readRawAlpha(image: SampleImage, x: number, y: number): number | null {
+    const depth = image.rasterDepth;
+    if (image.ppmType !== 'P7' || (depth !== 2 && depth !== 4) ||
+        !Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 ||
+        x >= image.width || y >= image.height) return null;
+    const pixel = y * image.width + x;
+    if (image.maxVal === 255) return image.pixels[pixel * 4 + 3] ?? null;
+    const bytes = image.sourceBytes;
+    if (!bytes || image.rasterOffset === undefined) return null;
+    const sampleBytes = image.maxVal > 255 ? 2 : 1;
+    const i = image.rasterOffset + (pixel * depth + depth - 1) * sampleBytes;
+    if (i < 0 || i + sampleBytes > bytes.length) return null;
+    return sampleBytes === 1 ? bytes[i] : bytes[i] * 256 + bytes[i + 1];
+}
+
 export function rawDelta(a: SampleImage, b: SampleImage, x: number, y: number): Rgb | null {
     const pbm = (x: SampleImage) => x.ppmType === 'P1' || x.ppmType === 'P4';
     if (a.maxVal !== b.maxVal || pbm(a) !== pbm(b)) return null;
@@ -85,7 +101,11 @@ export function formatClipboardPixel(image: SampleImage, x: number, y: number, d
     const hex = '#' + display.map(v => v.toString(16).padStart(2, '0')).join('');
     const position = `Position: (${displayX}, ${displayY})`;
     const raw = image.maxVal !== 255 ? readRawRgb(image, x, y) : null;
-    return raw
+    const alpha = readRawAlpha(image, x, y);
+    const alphaLine = alpha === null ? '' : image.maxVal === 255
+        ? `\nAlpha: ${alpha}`
+        : `\nDisplay Alpha: ${image.pixels[i + 3]}\nRaw Alpha (Maxval ${image.maxVal}): ${alpha}`;
+    return (raw
         ? `${position}\nDisplay RGB: (${display.join(', ')})\nHex: ${hex}\nRaw RGB (Maxval ${image.maxVal}): (${raw.join(', ')})`
-        : `${position}\nRGB: (${display.join(', ')})\nHex: ${hex}`;
+        : `${position}\nRGB: (${display.join(', ')})\nHex: ${hex}`) + alphaLine;
 }

@@ -46,3 +46,17 @@ test('new grayscale, bitmap and PAM layouts preserve native values', () => {
     assert.deepEqual(Array.from(readRawRgb(bitmap,0,0)),[1,1,1]);
     assert.equal(rawDelta(bitmap,{...bitmap,ppmType:'P7'},0,0),null);
 });
+
+test('PAM high-bit alpha retains the exact sample despite equal display alpha',()=>{
+    const {readRawAlpha, formatClipboardPixel}=sample;
+    const image={width:1,height:1,ppmType:'P7',rasterDepth:4,rasterOffset:0,maxVal:65535,
+        pixels:Uint8Array.of(240,80,32,127),sourceBytes:Uint8Array.of(0,0,0,0,0,0,128,0)};
+    const adjacent={...image,sourceBytes:Uint8Array.of(0,0,0,0,0,0,128,1)};
+    assert.equal(readRawAlpha(image,0,0),32768);
+    assert.equal(readRawAlpha(adjacent,0,0),32769);
+    assert.equal(readRawAlpha(adjacent,0,0)-readRawAlpha(image,0,0),1);
+    assert.equal(readRawAlpha({...image,ppmType:'P6'},0,0),null);
+    assert.equal(readRawAlpha({...image,rasterDepth:2,sourceBytes:Uint8Array.of(0,0,128,1)},0,0),32769);
+    assert.match(formatClipboardPixel(adjacent,0,0,0,0),/Display Alpha: 127\nRaw Alpha \(Maxval 65535\): 32769/);
+    assert.match(formatClipboardPixel({...image,maxVal:255,pixels:Uint8Array.of(240,80,32,255)},0,0,0,0),/\nAlpha: 255$/);
+});

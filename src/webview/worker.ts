@@ -15,7 +15,8 @@ workerScope.onmessage = async ({ data }) => {
         const display = { width: image.width, height: image.height, ppmType: image.ppm_type, maxVal: image.max_val, pixels };
         const transfer = [pixels.buffer as ArrayBuffer];
         if (image.max_val === 255) {
-            workerScope.postMessage(display, transfer);
+            workerScope.postMessage(image.ppm_type === 'P7'
+                ? { ...display, rasterDepth: image.raster_depth } : display, transfer);
         } else {
             // Return the original transferred buffer; do not clone the raster.
             const rawOffsets = image.take_raw_offsets();
@@ -26,7 +27,7 @@ workerScope.onmessage = async ({ data }) => {
         const message = String(error);
         // The parser distinguishes a short raster (including a short P3 token stream)
         // from an invalid value or format. Only the former may finish being written.
-        const retryable = /^(?:Insufficient binary data:|Invalid pixel value: cannot parse integer from empty string)/.test(message);
+        const retryable = /^(?:Insufficient (?:binary|plain bitmap(?:\/graymap)?) data:?|Invalid pixel value: cannot parse integer from empty string)/.test(message);
         workerScope.postMessage({ error: message, retryable }, []);
     } finally {
         image?.free();

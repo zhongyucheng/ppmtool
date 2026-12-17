@@ -240,6 +240,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
                     <span id="color-swatch" aria-hidden="true"></span>
                     <span>X <b id="pixel-x">-</b></span><span>Y <b id="pixel-y">-</b></span>
                     <span class="rgb-readout"><span data-i18n="displayRgb">显示 RGB</span> <b id="pixel-r">-</b> <b id="pixel-g">-</b> <b id="pixel-b">-</b></span>
+                    <span id="pixel-alpha" hidden>—</span>
                     <span id="raw-pixel" hidden><span data-i18n="rawRgb">原始 RGB</span> <b id="raw-values">—</b></span>
                     <span id="comparison-rgb" hidden><span data-i18n="comparisonDisplayRgb">B 显示 RGB</span> <b id="comparison-values">—</b></span>
                     <span id="comparison-raw" hidden><span data-i18n="comparisonRawRgb">B 原始 RGB</span> <b id="comparison-raw-values">—</b></span>
