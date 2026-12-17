@@ -1,0 +1,87 @@
+name: Publish verified VSIX to Marketplace
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable release tag (vX.Y.Z)
+        required: true
+        type: string
+      verify_run_id:
+        description: Successful tag-push run ID from verify.yml
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  qualify:
+    if: github.repository == 'zhongyucheng/ppmtool' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      file: ${{ steps.gate.outputs.file }}
+    steps:
+      - name: Match tag, commit and exact dual-platform verification run
+        id: gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          RUN: ${{ inputs.verify_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$RUN" =~ ^[1-9][0-9]*$ ]]
+          obj="$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq .object)"
+          while [[ "$(jq -r .type <<< "$obj")" == tag ]]; do
+            sha="$(jq -r .sha <<< "$obj")"
+            obj="$(gh api "repos/$REPO/git/tags/$sha" --jq .object)"
+          done
+          [[ "$(jq -r .type <<< "$obj")" == commit ]]
+          sha="$(jq -r .sha <<< "$obj")"
+          run="$(gh api "repos/$REPO/actions/runs/$RUN")"
+          jq -e --arg tag "$TAG" --arg sha "$sha" --arg repo "$REPO" '
+            .event == "push" and .head_branch == $tag and .head_sha == $sha
+            and .head_repository.full_name == $repo
+            and .path == ".github/workflows/verify.yml"
+            and .status == "completed" and .conclusion == "success"
+          ' <<< "$run" >/dev/null
+          attempt="$(jq -r .run_attempt <<< "$run")"
+          gh api "repos/$REPO/actions/runs/$RUN/attempts/$attempt/jobs" |
+            jq -e '([.jobs[] | select(.conclusion == "success") | .name]) |
+              index("verify (ubuntu-latest)") != null and index("verify (windows-latest)") != null' >/dev/null
+          printf 'run=%s\nfile=ppm-preview-%s.vsix\n' "$RUN" "${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: qualify
+    environment: marketplace
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ppm-preview-vsix
+          path: release-assets
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.qualify.outputs.run }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify artifact and publish without a PAT
+        shell: bash
+        env:
+          FILE: ${{ needs.qualify.outputs.file }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          [[ "$(wc -l < SHA256SUMS.txt)" == 1 ]]
+          [[ "$(awk '{print $2}' SHA256SUMS.txt)" == "$FILE" ]]
+          sha256sum --strict --check SHA256SUMS.txt
+          npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "$FILE"
