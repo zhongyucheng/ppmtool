@@ -1,5 +1,7 @@
 use wasm_bindgen::prelude::*;
 
+mod netpbm;
+
 /// Prevent hostile dimensions from allocating excessive memory in the browser.
 /// 32 Mi pixels require 128 MiB for the RGBA output before canvas overhead.
 const MAX_PIXELS: usize = 32 * 1024 * 1024;
@@ -87,6 +89,7 @@ struct PpmImageInner {
     max_val: u32,
     raster_offset: usize,
     raw_offsets: Vec<u32>,
+    raster_depth: u32,
 }
 
 /// Core parse logic returning Result<String> for testability on native targets.
@@ -98,6 +101,7 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
     let is_binary = match magic.as_str() {
         "P6" => true,
         "P3" => false,
+        "P1" | "P2" | "P4" | "P5" | "P7" => return netpbm::parse(data, magic, cursor),
         other => return Err(format!("Unsupported PPM format: {}", other)),
     };
 
@@ -244,6 +248,7 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
         max_val,
         raster_offset: cursor,
         raw_offsets,
+        raster_depth: 3,
     })
 }
 
@@ -257,6 +262,7 @@ pub struct PpmImage {
     max_val: u32,
     raster_offset: usize,
     raw_offsets: Vec<u32>,
+    raster_depth: u32,
 }
 
 #[wasm_bindgen]
@@ -282,6 +288,9 @@ impl PpmImage {
     pub fn take_pixels(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.pixels)
     }
+
+    #[wasm_bindgen(getter)]
+    pub fn raster_depth(&self) -> u32 { self.raster_depth }
 
     #[wasm_bindgen(getter)]
     pub fn raster_offset(&self) -> usize {
@@ -315,6 +324,7 @@ impl PpmImage {
             max_val: inner.max_val,
             raster_offset: inner.raster_offset,
             raw_offsets: inner.raw_offsets,
+            raster_depth: inner.raster_depth,
         }
     }
 }

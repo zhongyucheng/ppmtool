@@ -8,6 +8,7 @@ export interface SampleImage {
     pixels: Uint8Array | Uint8ClampedArray;
     sourceBytes?: Uint8Array;
     rasterOffset?: number;
+    rasterDepth?: number;
     rawOffsets?: Uint32Array;
 }
 
@@ -23,24 +24,32 @@ export function readRawRgb(image: SampleImage, x: number, y: number): Rgb | null
         const i = pixel * 4;
         return i + 2 < image.pixels.length ? [image.pixels[i], image.pixels[i + 1], image.pixels[i + 2]] : null;
     }
+    if (image.ppmType === 'P1' || image.ppmType === 'P4') {
+        const i = pixel * 4;
+        if (i >= image.pixels.length) return null;
+        const bit = image.pixels[i] === 0 ? 1 : 0;
+        return [bit, bit, bit];
+    }
     const bytes = image.sourceBytes;
     if (!bytes) return null;
-    if (image.ppmType === 'P6' && image.rasterOffset !== undefined) {
+    if (['P5', 'P6', 'P7'].includes(image.ppmType) && image.rasterOffset !== undefined) {
         const channelBytes = image.maxVal > 255 ? 2 : 1;
-        const i = image.rasterOffset + pixel * 3 * channelBytes;
-        if (i < 0 || i + 3 * channelBytes > bytes.length) return null;
-        return channelBytes === 1 ? [bytes[i], bytes[i + 1], bytes[i + 2]]
-            : [bytes[i] * 256 + bytes[i + 1], bytes[i + 2] * 256 + bytes[i + 3], bytes[i + 4] * 256 + bytes[i + 5]];
+        const depth = image.rasterDepth ?? (image.ppmType === 'P5' ? 1 : 3);
+        const i = image.rasterOffset + pixel * depth * channelBytes;
+        if (i < 0 || i + depth * channelBytes > bytes.length) return null;
+        const sample = (j: number) => channelBytes === 1 ? bytes[i + j] : bytes[i + j * 2] * 256 + bytes[i + j * 2 + 1];
+        return depth < 3 ? [sample(0), sample(0), sample(0)] : [sample(0), sample(1), sample(2)];
     }
 
     // P3 offsets record the cursor before every 256th pixel, from the
     // already validated raster; no second RGB-sized allocation is needed.
     const offset = image.rawOffsets?.[Math.floor(pixel / 256)];
-    if (image.ppmType !== 'P3' || offset === undefined) return null;
+    const channels = image.ppmType === 'P2' ? 1 : 3;
+    if (!['P2', 'P3'].includes(image.ppmType) || offset === undefined) return null;
     let i = offset;
-    const count = (pixel % 256) * 3;
+    const count = (pixel % 256) * channels;
     const rgb: Rgb = [0, 0, 0];
-    for (let token = 0; token < count + 3; token++) {
+    for (let token = 0; token < count + channels; token++) {
         while (i < bytes.length) {
             if (whitespace(bytes[i])) i++;
             else if (bytes[i] === 35) {
@@ -58,11 +67,12 @@ export function readRawRgb(image: SampleImage, x: number, y: number): Rgb | null
         if (i === start || (i < bytes.length && !whitespace(bytes[i]) && bytes[i] !== 35)) return null;
         if (token >= count) rgb[token - count] = value;
     }
-    return rgb;
+    return channels === 1 ? [rgb[0], rgb[0], rgb[0]] : rgb;
 }
 
 export function rawDelta(a: SampleImage, b: SampleImage, x: number, y: number): Rgb | null {
-    if (a.maxVal !== b.maxVal) return null;
+    const pbm = (x: SampleImage) => x.ppmType === 'P1' || x.ppmType === 'P4';
+    if (a.maxVal !== b.maxVal || pbm(a) !== pbm(b)) return null;
     const left = readRawRgb(a, x, y);
     const right = readRawRgb(b, x, y);
     if (!left || !right) return null;

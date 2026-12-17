@@ -1,5 +1,7 @@
 # PPM Image Preview
 
+支持 Netpbm P1/P4 (PBM)、P2/P5 (PGM)、P3/P6 (PPM) 以及 P7 (PAM) 的 BLACKANDWHITE、GRAYSCALE、RGB 及其 _ALPHA 元组。可打开 .pbm、.pgm、.ppm、.pam、.pnm 文件，以文件头而非后缀识别格式。PNG 保留透明度；显示和 PNG 使用 8 位通道。
+
 [English](README.en.md) | 简体中文
 
 PPM Image Preview 是一款 VS Code 图像预览扩展，使用 Rust 和 WebAssembly 解析 PPM 文件。它适合查看图像处理结果、检查像素颜色，以及按不同坐标约定读取图像位置。

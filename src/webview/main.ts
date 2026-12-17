@@ -13,7 +13,7 @@ type Lang = 'zh' | 'en';
 
 const translations: Record<Lang, Record<string, string>> = {
     en: {
-        compare: 'Compare PPM…', closeComparison: 'Close comparison', comparisonLoading: 'Loading comparison…', comparisonError: 'Could not load comparison', comparisonSize: 'Comparison requires the same pixel dimensions as the original.',
+        compare: 'Compare Netpbm…', closeComparison: 'Close comparison', comparisonLoading: 'Loading comparison…', comparisonError: 'Could not load comparison', comparisonSize: 'Comparison requires the same pixel dimensions as the original.',
         coordinates: 'Coordinate system', origin: 'Origin',
         topLeft: 'Top left', topRight: 'Top right', bottomLeft: 'Bottom left', bottomRight: 'Bottom right', center: 'Center',
         xPositive: 'Positive X', yPositive: 'Positive Y', right: 'Right →', left: 'Left ←', down: 'Down ↓', up: 'Up ↑',
@@ -55,7 +55,7 @@ const translations: Record<Lang, Record<string, string>> = {
         failedToCopy: 'Failed to copy',
     },
     zh: {
-        compare: '对比 PPM…', closeComparison: '关闭对比', comparisonLoading: '正在加载对比图…', comparisonError: '无法加载对比图', comparisonSize: '对比图须与原图像素尺寸一致。',
+        compare: '对比 Netpbm…', closeComparison: '关闭对比', comparisonLoading: '正在加载对比图…', comparisonError: '无法加载对比图', comparisonSize: '对比图须与原图像素尺寸一致。',
         coordinates: '坐标参考系', origin: '参考原点',
         topLeft: '左上角', topRight: '右上角', bottomLeft: '左下角', bottomRight: '右下角', center: '中心',
         xPositive: 'X 正方向', yPositive: 'Y 正方向', right: '向右 →', left: '向左 ←', down: '向下 ↓', up: '向上 ↑',
@@ -460,6 +460,11 @@ function updateComparisonSample(pos: { x: number; y: number } | null) {
     const right = b.pixels.subarray(index, index + 3);
     const delta = Array.from(right, (v, i) => v - left[i]);
     readout.textContent = '' + Array.from(right).join(' ') + '  ·  Δ(B−A) ' + delta.join(' ');
+    const leftAlpha = a.pixels[index + 3];
+    const rightAlpha = b.pixels[index + 3];
+    if (leftAlpha !== 255 || rightAlpha !== 255) {
+        readout.textContent += '  ·  α ' + leftAlpha + ' → ' + rightAlpha + '  ·  Δα ' + (rightAlpha - leftAlpha);
+    }
     if (a.maxVal !== 255 || b.maxVal !== 255) {
         const raw = readRawRgb(b, pos.x, pos.y);
         const difference = rawDelta(a, b, pos.x, pos.y);

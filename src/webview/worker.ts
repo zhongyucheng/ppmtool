@@ -20,7 +20,7 @@ workerScope.onmessage = async ({ data }) => {
             // Return the original transferred buffer; do not clone the raster.
             const rawOffsets = image.take_raw_offsets();
             transfer.push(data.bytes, rawOffsets.buffer as ArrayBuffer);
-            workerScope.postMessage({ ...display, sourceBytes, rasterOffset: image.raster_offset, rawOffsets }, transfer);
+            workerScope.postMessage({ ...display, sourceBytes, rasterOffset: image.raster_offset, rasterDepth: image.raster_depth, rawOffsets }, transfer);
         }
     } catch (error) {
         const message = String(error);

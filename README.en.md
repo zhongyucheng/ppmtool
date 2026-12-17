@@ -1,5 +1,7 @@
 # PPM Image Preview
 
+Supports Netpbm P1/P4 (PBM), P2/P5 (PGM), P3/P6 (PPM), and P7 (PAM) BLACKANDWHITE, GRAYSCALE, RGB and their _ALPHA tuples. Open .pbm, .pgm, .ppm, .pam or .pnm; the file magic chooses the decoder. The preview and PNG use 8-bit channels and retain transparency.
+
 English | [简体中文](README.md)
 
 PPM Image Preview is a VS Code extension that uses Rust and WebAssembly to parse PPM images. It helps you inspect image-processing output, check pixel colors, and read positions using different coordinate conventions.

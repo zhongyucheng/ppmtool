@@ -29,14 +29,14 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.commands.registerCommand('ppmPreview.open', async () => {
             const editor = vscode.window.activeTextEditor;
-            if (editor && /\.ppm$/i.test(editor.document.uri.path)) {
+            if (editor && /\.(?:ppm|pbm|pgm|pam|pnm)$/i.test(editor.document.uri.path)) {
                 await vscode.commands.executeCommand(
                     'vscode.openWith',
                     editor.document.uri,
                     'ppmPreview.editor'
                 );
             } else {
-                vscode.window.showWarningMessage('Please open a .ppm file first.');
+                vscode.window.showWarningMessage('Please open a PPM, PBM, PGM, PAM or PNM file first.');
             }
         })
     );
@@ -159,7 +159,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
         try {
             const stat = await vscode.workspace.fs.stat(uri);
             if (stat.size > MAX_PPM_FILE_BYTES) {
-                throw new Error(`PPM files larger than ${MAX_PPM_FILE_BYTES / 1024 / 1024} MB are not supported`);
+                throw new Error(`Netpbm files larger than ${MAX_PPM_FILE_BYTES / 1024 / 1024} MB are not supported`);
             }
             if (this.refreshVersions.get(webview) !== version) return;
             void webview.postMessage({
@@ -186,7 +186,7 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
                 throw new Error(`PNG exports larger than ${MAX_PNG_EXPORT_BYTES / 1024 / 1024} MB are not supported`);
             }
             const pngUri = await vscode.window.showSaveDialog({
-                defaultUri: originalUri.with({ path: originalUri.path.replace(/\.ppm$/i, '.png') }),
+                defaultUri: originalUri.with({ path: originalUri.path.replace(/\.(?:ppm|pbm|pgm|pam|pnm)$/i, '.png') }),
                 filters: { 'PNG Images': ['png'] },
                 title: 'Save as PNG'
             });
@@ -252,9 +252,9 @@ class PpmPreviewProvider implements vscode.CustomEditorProvider {
                     <button id="btn-lock" data-i18n="lock" aria-pressed="false">锁定像素</button>
                     <button id="btn-reset" data-i18n="reset">重置</button>
                     <button id="btn-copy" data-i18n="copyShort">复制像素</button>
-                    <button id="btn-compare" data-i18n="compare" disabled>对比 PPM…</button>
+                    <button id="btn-compare" data-i18n="compare" disabled>对比 Netpbm…</button>
                     <button id="comparison-close" data-i18n="closeComparison" hidden>关闭对比</button>
-                    <input id="comparison-input" type="file" accept=".ppm" hidden>
+                    <input id="comparison-input" type="file" accept=".ppm,.pbm,.pgm,.pam,.pnm" hidden>
                     <span id="comparison-status" role="status"></span>
                     <button id="btn-save" data-i18n="saveShort">导出 PNG</button>
                 </div>

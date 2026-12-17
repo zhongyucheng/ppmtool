@@ -25,7 +25,7 @@
       {
         "id": "ppm",
         "extensions": [
-          ".ppm"
+          ".ppm", ".pbm", ".pgm", ".pam", ".pnm"
         ],
         "aliases": [
           "PPM Image",
@@ -45,7 +45,7 @@
         "displayName": "PPM Preview",
         "selector": [
           {
-            "filenamePattern": "*.ppm"
+            "filenamePattern": "*.{ppm,pbm,pgm,pam,pnm}"
           }
         ],
         "priority": "default"

@@ -34,3 +34,15 @@ test('P3 sparse offsets bound rescan and work across the checkpoint',()=>{
     assert.deepEqual(sample.readRawRgb(image,255,0),[32768,1,65535]);
     assert.deepEqual(sample.readRawRgb(image,256,0),[32769,2,65534]);
 });
+
+test('new grayscale, bitmap and PAM layouts preserve native values', () => {
+    const { readRawRgb, rawDelta } = sample;
+    const base = {width: 1, height: 1, maxVal:65535,pixels:Uint8Array.of(127,127,127,32),rasterOffset:0};
+    assert.deepEqual(Array.from(readRawRgb({...base,ppmType:'P5',sourceBytes:Uint8Array.of(0x80,0x01)},0,0)),[32769,32769,32769]);
+    assert.deepEqual(Array.from(readRawRgb({...base,ppmType:'P2',rawOffsets:Uint32Array.of(0),sourceBytes:Buffer.from('32770 # comment')},0,0)),[32770,32770,32770]);
+    assert.deepEqual(Array.from(readRawRgb({...base,ppmType:'P7',rasterDepth:2,sourceBytes:Uint8Array.of(0x80,2,0x11,2)},0,0)),[32770,32770,32770]);
+    assert.deepEqual(Array.from(readRawRgb({...base,ppmType:'P7',rasterDepth:4,sourceBytes:Uint8Array.of(0,1,0,2,0,3,0,4)},0,0)),[1,2,3]);
+    const bitmap={...base,ppmType:'P4',maxVal:1,pixels:Uint8Array.of(0,0,0,255)};
+    assert.deepEqual(Array.from(readRawRgb(bitmap,0,0)),[1,1,1]);
+    assert.equal(rawDelta(bitmap,{...bitmap,ppmType:'P7'},0,0),null);
+});

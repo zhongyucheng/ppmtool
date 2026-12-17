@@ -57,3 +57,19 @@ const eight = imageWithSource(Buffer.from('P3\n1 1\n255\n255 1 0'));
 assert.equal(eight.rawOffsets.length, 0);
 assert.equal(helper.rawDelta(eight,p6,0,0), null);
 console.log('Built WASM and Webview helper preserve native P3/P6 samples and checkpoint boundaries');
+
+const netpbm = [
+    ['P1', Buffer.from('P1\n2 1\n1 0'), [0,0,0,255,255,255,255,255]],
+    ['P4', Buffer.concat([Buffer.from('P4\n2 1\n'),Buffer.of(0x80)]), [0,0,0,255,255,255,255,255]],
+    ['P2', Buffer.from('P2\n1 1\n1023\n512'), [127,127,127,255]],
+    ['P5', Buffer.concat([Buffer.from('P5\n1 1\n1023\n'),Buffer.of(2,0)]), [127,127,127,255]],
+    ['P7', Buffer.concat([Buffer.from('P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n'),Buffer.of(240,80,32,70)]), [240,80,32,70]],
+];
+for (const [magic, bytes, expected] of netpbm) {
+    const parsed = parse_ppm(bytes);
+    if (parsed.ppm_type !== magic || String(parsed.take_pixels()) !== String(expected)) {
+        throw new Error('Incorrect packaged WASM decode: ' + magic);
+    }
+    parsed.free();
+}
+console.log('Packaged WASM PBM / PGM / PAM and alpha verified');
