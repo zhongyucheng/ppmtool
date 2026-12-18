@@ -4,7 +4,7 @@ Supports Netpbm P1/P4 (PBM), P2/P5 (PGM), P3/P6 (PPM), and P7 (PAM) BLACKANDWHIT
 
 English | [简体中文](README.md)
 
-PPM Image Preview is a VS Code extension that uses Rust and WebAssembly to parse PPM images. It helps you inspect image-processing output, check pixel colors, and read positions using different coordinate conventions.
+PPM Image Preview is a VS Code extension that uses Rust and WebAssembly to parse Netpbm images. It helps you inspect image-processing output, check pixel colors, and read positions using different coordinate conventions.
 
 ## Interface
 
@@ -20,17 +20,17 @@ The screenshots show a sample image in a browser preview environment.
 
 ## Features
 
-- **PPM support:** Read P3 ASCII and P6 binary images, including comments and files with maximum channel values up to 65535.
+- **Netpbm support:** Read ASCII and binary PBM, PGM, and PPM, plus standard PAM. Formats with a Maxval support channel limits up to 65535.
 - **Compact interface:** The bottom bar shows X, Y, RGB, and a color swatch. Details expand on demand, and toolbar controls wrap in narrow windows.
 - **Zoom and pan:** Zoom around the pointer with the mouse wheel and drag to pan. Single-finger dragging and pinch zoom are also supported.
 - **Pixel inspection:** Move the pointer over the image to inspect position and color. A crosshair follows the pointer and Details shows a magnified local preview.
 - **Configurable coordinates:** Choose any corner or the center as the origin and set the positive direction of each axis independently. The settings are saved for later previews.
 - **Copy and export:** Copy the sampled position, RGB values, and hexadecimal color, or export the image as PNG.
-- **Refresh and language selection:** The preview watches the open PPM file for changes. Chinese and English are available, and the selected language is saved.
+- **Refresh and language selection:** The preview watches the open image file for changes. Chinese and English are available, and the selected language is saved.
 
 ## Install and open
 
-VS Code 1.100 or later is required. After installing the extension, open a `.ppm` file in VS Code to display it with PPM Preview.
+VS Code 1.100 or later is required. After installing the extension, open a `.pbm`, `.pgm`, `.ppm`, `.pam`, or `.pnm` file in VS Code to display it with PPM Preview.
 
 If the file is already open as text, run **PPM: Open Preview** from the command palette. You can also use the editor's **Reopen Editor With** action and choose **PPM Preview**.
 
@@ -76,17 +76,18 @@ The center origin is the geometric center of the pixel coordinate range, `((widt
 
 ### Export PNG and change language
 
-Select **Export PNG** and choose a destination in the save dialog. The PNG uses image A’s 8-bit display colors. Zoom and pan do not change its dimensions; PNG export does not preserve the original PPM sample depth.
+Select **Export PNG** and choose a destination in the save dialog. The PNG uses image A’s 8-bit display colors. Zoom and pan do not change its dimensions; PNG export retains transparency but not the original sample depth.
 
 Expand **Details** and select **中文** or **EN** to switch languages. The selection is saved for new previews.
 
 ## Notes
 
-- PPM input is limited to 256 MiB and PNG export data to 128 MiB. A decoded image may use more memory than its file size.
-- Display RGB, the swatch, Hex and PNG use 8-bit colors. When Maxval is not 255, the readout and clipboard also show exact raw RGB and Maxval. Raw sampling reuses the original PPM buffer rather than allocating a full RGB16 copy; a comparison retains one source buffer per image.
+- Image input is limited to 256 MiB and PNG export data to 128 MiB. A decoded image may use more memory than its file size.
+- Display RGB, the swatch, Hex and PNG use 8-bit colors. When Maxval is not 255, the readout and clipboard also show exact raw RGB and Maxval. Raw sampling reuses the original image buffer rather than allocating a full RGB16 copy; a comparison retains one source buffer per image.
 - Origin and direction settings affect displayed and copied positions. They do not change the file or the exported image.
 - Coordinate and language preferences are stored in VS Code extension global state. Other already-open previews do not update immediately; new previews read the saved settings.
-- If an image fails to load, check that it is a valid P3/P6 PPM file, is within the size limit, and review the error shown in VS Code.
+- For binary Netpbm files containing multiple images, the preview shows only the first image. A/B comparison still requires two separate files.
+- If an image fails to load, check that its header identifies one of the supported Netpbm formats, verify its size, and review the error shown in VS Code.
 
 ## Development and build
 
@@ -122,8 +123,8 @@ During a failed refresh, the viewer labels the previous frame and disables copy 
 
 - [Actions](https://github.com/zhongyucheng/ppmtool/actions) tests and packages on Windows and Ubuntu for PRs, pushes to `main`, and manual runs. Download the `ppm-preview-vsix` artifact from a successful run for testing. It is retained for 14 days and is not a release.
 - [Releases](https://github.com/zhongyucheng/ppmtool/releases) provides the stable VSIX and `SHA256SUMS.txt`. Install it with `code --install-extension ppm-preview-<version>.vsix`. Verify it with `Get-FileHash <file> -Algorithm SHA256` on Windows or `sha256sum -c SHA256SUMS.txt` on Linux.
-- To publish, update the version in `package.json` and `package-lock.json` on `main`, then push its matching `vX.Y.Z` tag. The tag must point to a commit on `main` and both jobs must pass. This does not publish to the VS Code Marketplace.
+- To publish, update the version in `package.json` and `package-lock.json` on `main`, then push its matching `vX.Y.Z` tag. The stable tag must match the version at a commit in `main` history. Once Windows and Ubuntu checks pass, the workflow creates a GitHub Release. For stable versions newer than `0.2.0`, it verifies the release VSIX before automatically publishing to the VS Code Marketplace. Ordinary commits and PRs do not publish.
 
-### Compare two PPM images
+### Compare two images
 
-Open a PPM, then use **Compare PPM…** to choose a local file with the same dimensions. Pan, zoom, and pixel lock are synchronized. The status bar shows A/B display RGB and the signed channel difference Δ(B−A) at the same pixel index. When either Maxval is not 255, it also shows raw values; a raw difference is shown only if both Maxval values match. The viewer does not register images. Pixel copy, PNG export, and file watching still apply to A; reselect B to update its snapshot.
+Open a supported Netpbm image, then use **Compare PPM…** to choose another local image with the same dimensions. Pan, zoom, and pixel lock are synchronized. The status bar shows A/B display RGB and the signed channel difference Δ(B−A) at the same pixel index. When either Maxval is not 255, it also shows raw values; a raw difference is shown only if both Maxval values match. The viewer does not register images. Pixel copy, PNG export, and file watching still apply to A; reselect B to update its snapshot.

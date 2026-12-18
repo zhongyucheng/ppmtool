@@ -4,7 +4,7 @@
 
 [English](README.en.md) | 简体中文
 
-PPM Image Preview 是一款 VS Code 图像预览扩展，使用 Rust 和 WebAssembly 解析 PPM 文件。它适合查看图像处理结果、检查像素颜色，以及按不同坐标约定读取图像位置。
+PPM Image Preview 是一款 VS Code 图像预览扩展，使用 Rust 和 WebAssembly 解析 Netpbm 图像。它适合查看图像处理结果、检查像素颜色，以及按不同坐标约定读取图像位置。
 
 ## 界面预览
 
@@ -20,17 +20,17 @@ PPM Image Preview 是一款 VS Code 图像预览扩展，使用 Rust 和 WebAsse
 
 ## 功能特性
 
-- **PPM 格式支持**：读取 P3 ASCII 和 P6 二进制图像，支持最大通道值不超过 65535 的文件及注释。
+- **Netpbm 格式支持**：读取 ASCII 和二进制 PBM、PGM、PPM，以及标准 PAM。对于带 Maxval 的格式，支持通道上限 65535。
 - **紧凑预览界面**：底部信息栏显示 X、Y、RGB 和颜色色块，详情区按需展开。窄窗口中工具栏会换行。
 - **缩放和平移**：使用鼠标滚轮以指针为中心缩放，拖拽图像平移。支持单指拖拽和双指缩放。
 - **像素检查**：移动鼠标查看位置和颜色，画布显示跟随指针的十字线，详情区显示局部放大预览。
 - **自定义坐标参考系**：选择四个角或中心为原点，分别设置 X、Y 轴的正方向。设置会保存供后续预览使用。
 - **复制和导出**：复制当前采样位置、RGB 和十六进制颜色，或将图像导出为 PNG。
-- **自动刷新和语言切换**：监测打开的 PPM 文件变化，支持中文和英文界面，并保存语言选择。
+- **自动刷新和语言切换**：监测打开的图像文件变化，支持中文和英文界面，并保存语言选择。
 
 ## 安装与打开
 
-需要 VS Code 1.100 或更新版本。安装扩展后，在 VS Code 中打开 `.ppm` 文件，编辑器会使用 PPM Preview 显示图像。
+需要 VS Code 1.100 或更新版本。安装扩展后，在 VS Code 中打开 `.pbm`、`.pgm`、`.ppm`、`.pam` 或 `.pnm` 文件，编辑器会使用 PPM Preview 显示图像。
 
 如果文件当前以文本方式打开，可在命令面板运行 **PPM: Open Preview**。也可通过编辑器的“重新打开方式”选择 **PPM Preview**。
 
@@ -76,17 +76,18 @@ PPM Image Preview 是一款 VS Code 图像预览扩展，使用 Rust 和 WebAsse
 
 ### 导出 PNG 与切换语言
 
-点击 **导出 PNG**，在保存对话框中选择路径。导出的 PNG 使用原图 A 的 8 位显示颜色；缩放和平移不会改变导出尺寸。它不保留 PPM 的原始位深。
+点击 **导出 PNG**，在保存对话框中选择路径。导出的 PNG 使用原图 A 的 8 位显示颜色；缩放和平移不会改变导出尺寸。它保留透明度，但不保留原始位深。
 
 展开 **详情**，点击 **中文** 或 **EN** 切换语言。所选语言会保存，供新预览使用。
 
 ## 注意事项
 
-- 输入 PPM 文件最大为 256 MiB，PNG 导出数据最大为 128 MiB。图像解码后的内存占用可能高于文件大小。
-- 显示 RGB、色块、Hex 和 PNG 仍使用 8 位颜色。Maxval 不是 255 时，信息栏与复制内容另外给出原始 RGB 和 Maxval。预览保留已读取的 PPM 缓冲区供按需取样，不再生成一份完整的 RGB16 数据；双图会同时占用两份源缓冲。
+- 输入图像文件最大为 256 MiB，PNG 导出数据最大为 128 MiB。图像解码后的内存占用可能高于文件大小。
+- 显示 RGB、色块、Hex 和 PNG 仍使用 8 位颜色。Maxval 不是 255 时，信息栏与复制内容另外给出原始 RGB 和 Maxval。预览保留已读取的源图像缓冲区供按需取样，不再生成一份完整的 RGB16 数据；双图会同时占用两份源缓冲。
 - 坐标原点和方向改变显示与复制的位置，不改变文件内容或导出图像。
 - 坐标配置和语言偏好保存在 VS Code 扩展的全局状态中。已打开的其他预览不会立即同步更改，新建预览会读取已保存设置。
-- 若预览无法加载，请检查文件是否为有效的 P3/P6 PPM、文件是否超过大小限制，以及 VS Code 中显示的错误信息。
+- 包含多张图像的二进制 Netpbm 文件目前只预览第一张；A/B 对比仍需分别选择两个文件。
+- 若预览无法加载，请检查文件头是否为上面列出的 Netpbm 格式、文件大小是否超限，以及 VS Code 中显示的错误信息。
 
 ## 开发与构建
 
@@ -124,8 +125,8 @@ python test/check-vsix.py ppm-preview.vsix
 
 - [Actions](https://github.com/zhongyucheng/ppmtool/actions) 在 PR、推送 `main` 及手动运行时执行 Windows / Ubuntu 测试和 VSIX 检查。打开一次成功运行，下载 `ppm-preview-vsix` 测试包。此类产物保留 14 天，不是正式发布。
 - [Releases](https://github.com/zhongyucheng/ppmtool/releases) 提供正式 VSIX 和 `SHA256SUMS.txt`。下载后可用 `code --install-extension ppm-preview-<版本>.vsix` 安装；Windows 用 `Get-FileHash <文件> -Algorithm SHA256` 核对校验值，Linux 可运行 `sha256sum -c SHA256SUMS.txt`。
-- 维护者先在 `main` 更新 `package.json` 和 `package-lock.json` 的版本，再推送同版本的 `vX.Y.Z` 标签。只有标签来自 `main` 且两套测试通过才会发布。不会自动上传到 VS Code Marketplace。
+- 维护者先在 `main` 更新 `package.json` 和 `package-lock.json` 的版本，再推送同版本的 `vX.Y.Z` 标签。正式标签必须指向 `main` 历史中的匹配版本。Windows 和 Ubuntu 检查通过后，流程先创建 GitHub Release；对高于 `0.2.0` 的正式版本，校验该 Release 的 VSIX 后自动上架 VS Code Marketplace。普通提交和 PR 不会上架。
 
 ### 双图像素对比
 
-打开一张 PPM 后，点「对比 PPM…」，选择同尺寸的本地 PPM。两侧同步缩放、平移和锁定像素；底部显示同一像素的 A/B 显示 RGB，以及有符号显示差值 Δ(B−A)。任一图的 Maxval 不是 255 时会额外显示原始值；只有双方 Maxval 相同才计算原始差值。对齐按原始像素索引，不自动配准；复制像素、导出 PNG 和文件自动刷新仍针对原图 A。B 是本地快照，如需更新请重新选择。
+打开一张支持的 Netpbm 图像后，点「对比 PPM…」，选择另一张同尺寸的本地图像。两侧同步缩放、平移和锁定像素；底部显示同一像素的 A/B 显示 RGB，以及有符号显示差值 Δ(B−A)。任一图的 Maxval 不是 255 时会额外显示原始值；只有双方 Maxval 相同才计算原始差值。对齐按原始像素索引，不自动配准；复制像素、导出 PNG 和文件自动刷新仍针对原图 A。B 是本地快照，如需更新请重新选择。
