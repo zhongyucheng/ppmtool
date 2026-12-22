@@ -60,3 +60,12 @@ test('PAM high-bit alpha retains the exact sample despite equal display alpha',(
     assert.match(formatClipboardPixel(adjacent,0,0,0,0),/Display Alpha: 127\nRaw Alpha \(Maxval 65535\): 32769/);
     assert.match(formatClipboardPixel({...image,maxVal:255,pixels:Uint8Array.of(240,80,32,255)},0,0,0,0),/\nAlpha: 255$/);
 });
+
+test('plain grayscale and RGB native values survive CR-only comments', () => {
+    const pgm={width:2,height:1,maxVal:65535,ppmType:'P2',
+        sourceBytes:Buffer.from('1 # comment\r65535\r'),rawOffsets:Uint32Array.of(0)};
+    assert.deepEqual(sample.readRawRgb(pgm,1,0),[65535,65535,65535]);
+    const ppm={width:1,height:1,maxVal:65535,ppmType:'P3',
+        sourceBytes:Buffer.from('1 # comment\r32768 # next\r\n65535\n'),rawOffsets:Uint32Array.of(0)};
+    assert.deepEqual(sample.readRawRgb(ppm,0,0),[1,32768,65535]);
+});
