@@ -53,8 +53,7 @@ export function readRawRgb(image: SampleImage, x: number, y: number): Rgb | null
         while (i < bytes.length) {
             if (whitespace(bytes[i])) i++;
             else if (bytes[i] === 35) {
-                const newline = bytes.indexOf(10, i + 1);
-                i = newline === -1 ? bytes.length : newline + 1;
+                while (i < bytes.length && bytes[i] !== 10 && bytes[i] !== 13) i++;
             } else break;
         }
         if (bytes[i] === 43) i++; // Rust u32 syntax permits a leading plus.

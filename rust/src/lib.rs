@@ -17,7 +17,7 @@ fn skip_ws_comments_bytes(data: &[u8], cursor: &mut usize) {
     while *cursor < data.len() {
         let ch = data[*cursor];
         if ch == b'#' {
-            while *cursor < data.len() && data[*cursor] != b'\n' {
+            while *cursor < data.len() && !matches!(data[*cursor], b'\r' | b'\n') {
                 *cursor += 1;
             }
             if *cursor < data.len() {
@@ -36,7 +36,7 @@ fn skip_ws_comments(text: &str, cursor: &mut usize) {
     while *cursor < text.len() {
         let ch = text.as_bytes()[*cursor];
         if ch == b'#' {
-            while *cursor < text.len() && text.as_bytes()[*cursor] != b'\n' {
+            while *cursor < text.len() && !matches!(text.as_bytes()[*cursor], b'\r' | b'\n') {
                 *cursor += 1;
             }
             if *cursor < text.len() {
@@ -122,6 +122,14 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
 
     if max_val == 0 || max_val > 65535 {
         return Err(format!("Invalid max value: {}", max_val));
+    }
+
+    // A comment attached to Maxval ends before the raster separator.
+    // Do not skip comments after the separator: '#' can be a binary sample.
+    if data.get(cursor) == Some(&b'#') {
+        while data.get(cursor).is_some_and(|b| !matches!(b, b'\r' | b'\n')) {
+            cursor += 1;
+        }
     }
 
     // Skip the required separator after max_val. Treat CRLF as one separator;
@@ -376,6 +384,30 @@ mod tests {
         // The separator is VT; the first channel is also VT and must stay in the raster.
         let p6 = b"P6\x0b1 1\n255\x0b\x0b\x14\x1e";
         assert_eq!(parse_ppm_inner(p6).unwrap().pixels, [11, 20, 30, 255]);
+    }
+
+    #[test]
+    fn comment_ends_at_cr_or_lf_and_attached_header_comment_preserves_raster() {
+        let p3 = b"P3\r# header comment\r1 1\r65535# maxval note\r1 # raster note\r32768 65535\n";
+        let image = parse_ppm_inner(p3).unwrap();
+        assert_eq!(image.pixels, [0, 127, 255, 255]);
+
+        let p2 = b"P2\r2 1\r65535\r1 # comment\r65535\r";
+        assert_eq!(parse_ppm_inner(p2).unwrap().pixels, [0, 0, 0, 255, 255, 255, 255, 255]);
+
+        for sep in [b"\r".as_slice(), b"\n", b"\r\n"] {
+            let mut bytes = b"P6\n1 1\n255# header".to_vec();
+            bytes.extend_from_slice(sep);
+            bytes.extend_from_slice(&[b'#', b'\n', b' ']);
+            let image = parse_ppm_inner(&bytes).unwrap();
+            assert_eq!(image.pixels, [35, 10, 32, 255]);
+            assert_eq!(image.raster_offset, bytes.len() - 3);
+        }
+
+        // The comment ends at the raster delimiter, but a '#' after the
+        // delimiter must be treated as a channel, not another comment.
+        let p6 = b"P6\n1 1\n255\n#\n ";
+        assert_eq!(parse_ppm_inner(p6).unwrap().pixels, [35, 10, 32, 255]);
     }
 
     #[test]
