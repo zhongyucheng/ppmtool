@@ -153,23 +153,25 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
     let rgba_bytes = pixel_count
         .checked_mul(4)
         .ok_or_else(|| "RGBA buffer size overflow".to_string())?;
-    let mut pixels = Vec::with_capacity(rgba_bytes);
+    let mut pixels;
     let mut raw_offsets = Vec::new();
 
     if is_binary {
         // P6: binary pixel data (raw bytes, not UTF-8)
         let remaining = &data[cursor..];
 
+        let expected = pixel_count * if max_val <= 255 { 3 } else { 6 };
+        if remaining.len() < expected {
+            return Err(format!(
+                "Insufficient binary data: expected {}, got {}",
+                expected,
+                remaining.len()
+            ));
+        }
+        pixels = Vec::with_capacity(rgba_bytes);
+
         if max_val <= 255 {
             // 1 byte per channel
-            let expected = pixel_count * 3;
-            if remaining.len() < expected {
-                return Err(format!(
-                    "Insufficient binary data: expected {}, got {}",
-                    expected,
-                    remaining.len()
-                ));
-            }
             if max_val == 255 {
                 // Every input byte is already a display channel; no rescaling or
                 // per-pixel bounds check is needed after validating the raster length.
@@ -192,14 +194,6 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
             }
         } else {
             // 2 bytes per channel (big-endian)
-            let expected = pixel_count * 6;
-            if remaining.len() < expected {
-                return Err(format!(
-                    "Insufficient binary data: expected {}, got {}",
-                    expected,
-                    remaining.len()
-                ));
-            }
             for i in 0..pixel_count {
                 let r = u16::from_be_bytes([remaining[i * 6], remaining[i * 6 + 1]]);
                 let g = u16::from_be_bytes([remaining[i * 6 + 2], remaining[i * 6 + 3]]);
@@ -217,6 +211,10 @@ fn parse_ppm_inner(data: &[u8]) -> Result<PpmImageInner, String> {
         // P3: ASCII pixel data - decode remaining as UTF-8
         let text = std::str::from_utf8(&data[cursor..])
             .map_err(|e| format!("Invalid UTF-8 in pixel data: {}", e))?;
+        // Each pixel needs at least three digit bytes. Bound the reservation
+        // by the available input; retain the normal capacity for complete
+        // files without changing malformed/truncated token diagnostics.
+        pixels = Vec::with_capacity(pixel_count.min(text.len() / 3) * 4);
         let mut acursor = 0;
 
         for pixel in 0..pixel_count {
