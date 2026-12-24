@@ -3,7 +3,20 @@ import { readFile } from 'node:fs/promises';
 import init, { parse_ppm } from '../dist/pkg/ppm_parser.js';
 
 const wasm = await readFile(new URL('../dist/pkg/ppm_parser_bg.wasm', import.meta.url));
-await init({ module_or_path: wasm });
+const exports = await init({ module_or_path: wasm });
+
+// Half-written images may be retried by the preview worker. Reject obviously
+// short rasters before reserving a full-sized RGBA buffer.
+const before = exports.memory.buffer.byteLength;
+for (const [input, expected] of [
+    [Buffer.from('P3\n8192 4096\n255\n1 2'), /Invalid pixel value: cannot parse integer from empty string/],
+    [Buffer.from('P6\n8192 4096\n255\n1'), /Insufficient binary data/],
+    [Buffer.from('P6\n8192 4096\n65535\n1'), /Insufficient binary data/],
+]) {
+    assert.throws(() => parse_ppm(input), expected);
+    assert.ok(exports.memory.buffer.byteLength - before <= 1024 * 1024,
+        'Tiny truncated PPM must not reserve a full-sized RGBA buffer');
+}
 
 const samples = [
     ['P3', 255, Buffer.from('P3\n1 1\n255\n255 128 0\n'), [255, 128, 0, 255]],
