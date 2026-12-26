@@ -57,3 +57,45 @@ test('same-pixel hover skips redraw but a new frame resamples the retained pixel
  assert.equal(preview.draws,3);
  assert.equal(preview.clears,4);
 });
+
+test('PNG export selects straight alpha encoding for A, but keeps the opaque canvas path', async () => {
+ const handlers = {}, posts = [], calls = [];
+ const pixels = new Uint8ClampedArray([17,91,201,1]);
+ const c = {
+  document:{getElementById:id=>({addEventListener:(_,fn)=>handlers[id]=fn})},
+  loadVersion:1,imageData:{ppmType:'P7',rasterDepth:4,width:1,height:1,pixels},
+  offscreenCanvas:{toBlob:cb=>{calls.push('canvas');cb({size:10});}},
+  encodeStraightRgbaPng:async(w,h,p,limit,current)=>{calls.push([w,h,p,limit,current()]);return {size:10};},
+  FileReader:class { readAsDataURL(){this.result='data:image/png;base64,AAAA';this.onload();}},
+  showToast(){throw Error('unexpected toast');}
+ };
+ runFunction('setupPanelControls',c);
+ c.setupPanelControls({postMessage:m=>posts.push(m)});
+ await handlers['btn-save']();
+ assert.equal(calls.length,1);
+ assert.deepEqual(Array.from(calls[0]),[1,1,pixels,128*1024*1024,true]);
+ assert.equal(posts[0].type,'savePng');
+ assert.equal(posts[0].data,'AAAA');
+ c.imageData={ppmType:'P6',width:1,height:1,pixels};
+ await handlers['btn-save']();
+ assert.equal(calls[1],'canvas');
+ assert.equal(posts.length,2);
+});
+
+test('PNG export drops a previous generation during encoding or Base64 conversion', async () => {
+ const handlers={}, posts=[];
+ let resolve, lastReader;
+ const c={
+  document:{getElementById:id=>({addEventListener:(_,fn)=>handlers[id]=fn})},
+  loadVersion:1,imageData:{ppmType:'P7',rasterDepth:2,width:1,height:1,pixels:new Uint8ClampedArray(4)},
+  offscreenCanvas:{},encodeStraightRgbaPng:()=>new Promise(r=>{resolve=r;}),
+  FileReader:class {constructor(){lastReader=this}readAsDataURL(){this.result='data:image/png;base64,AAAA';}},
+  showToast(){throw Error('unexpected toast');}
+ };
+ runFunction('setupPanelControls',c);c.setupPanelControls({postMessage:m=>posts.push(m)});
+ const pending=handlers['btn-save']();c.loadVersion++;resolve({size:10});await pending;
+ assert.equal(lastReader,undefined);
+ const retry=handlers['btn-save']();resolve({size:10});await retry;
+ c.loadVersion++;lastReader.onload();
+ assert.equal(posts.length,0);
+});

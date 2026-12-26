@@ -1,3 +1,4 @@
+import { encodeStraightRgbaPng } from './pngExport';
 import { normalizeCoordinateSettings, transformCoordinates } from './coordinates';
 import { formatClipboardPixel, rawDelta, readRawAlpha, readRawRgb, type SampleImage } from './rawSamples';
 
@@ -921,23 +922,32 @@ function setupPanelControls(vscode: any) {
         });
     });
 
-    // Save as PNG
-    document.getElementById('btn-save')!.addEventListener('click', () => {
-        if (!offscreenCanvas) return;
+    // Save as PNG. For PAM alpha use straight RGBA; Canvas premultiplies
+    // and rounds the RGB channels even when the alpha itself is preserved.
+    document.getElementById('btn-save')!.addEventListener('click', async () => {
+        if (!offscreenCanvas || !imageData) return;
         const exportVersion = loadVersion;
-        offscreenCanvas.toBlob(async (blob) => {
-            if (exportVersion !== loadVersion) return;
-            if (!blob || blob.size > 128 * 1024 * 1024) { showToast(t('exportFailed')); return; }
-            try {
-                // VS Code's JSON message bridge needs a string; avoid one huge data URL.
-                const reader = new FileReader();
-                reader.onload = () => {
-                    if (exportVersion === loadVersion) vscode.postMessage({ type: 'savePng', data: String(reader.result).split(',')[1] });
-                };
-                reader.onerror = () => showToast(t('exportFailed'));
-                reader.readAsDataURL(blob);
-            } catch { showToast(t('exportFailed')); }
-        }, 'image/png');
+        const isCurrent = () => exportVersion === loadVersion;
+        const maxBytes = 128 * 1024 * 1024;
+        const frame = imageData;
+        try {
+            const blob = frame.ppmType === 'P7' && (frame.rasterDepth === 2 || frame.rasterDepth === 4)
+                ? await encodeStraightRgbaPng(frame.width, frame.height, frame.pixels, maxBytes, isCurrent)
+                : await new Promise<Blob | null>(resolve => offscreenCanvas!.toBlob(resolve, 'image/png'));
+            if (!isCurrent()) return;
+            if (!blob || blob.size > maxBytes) { showToast(t('exportFailed')); return; }
+            // VS Code's JSON message bridge needs a string; avoid one huge data URL.
+            const reader = new FileReader();
+            reader.onload = () => {
+                if (!isCurrent()) return;
+                const url = String(reader.result);
+                const separator = url.indexOf(',');
+                if (separator < 0) { showToast(t('exportFailed')); return; }
+                vscode.postMessage({ type: 'savePng', data: url.slice(separator + 1) });
+            };
+            reader.onerror = () => { if (isCurrent()) showToast(t('exportFailed')); };
+            reader.readAsDataURL(blob);
+        } catch { if (isCurrent()) showToast(t('exportFailed')); }
     });
 }
 
