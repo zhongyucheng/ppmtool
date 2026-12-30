@@ -98,6 +98,7 @@ npm ci
 npm run build:wasm
 npm run compile
 node --test "test/*.test.cjs"
+npx tsc --noEmit
 npx --yes @vscode/vsce@4.1.1 package --out ppm-preview.vsix
 python test/check-vsix.py ppm-preview.vsix
 ```
@@ -129,4 +130,9 @@ python test/check-vsix.py ppm-preview.vsix
 
 ### 双图像素对比
 
-打开一张支持的 Netpbm 图像后，点「对比 PPM…」，选择另一张同尺寸的本地图像。两侧同步缩放、平移和锁定像素；底部显示同一像素的 A/B 显示 RGB，以及有符号显示差值 Δ(B−A)。任一图的 Maxval 不是 255 时会额外显示原始值；只有双方 Maxval 相同才计算原始差值。对齐按原始像素索引，不自动配准；复制像素、导出 PNG 和文件自动刷新仍针对原图 A。B 是本地快照，如需更新请重新选择。
+打开一张支持的 Netpbm 图像后，点「对比 Netpbm…」，选择另一张同尺寸的本地图像。两侧同步缩放、平移和锁定像素；底部显示同一像素的 A/B 显示 RGB，以及有符号显示差值 Δ(B−A)。
+
+- 任一图的 Maxval 不是 255 时会额外显示原始值。原始 RGB 差值仅在双方 Maxval 相同且同为 PBM 或同为非 PBM 格式时计算；PBM 的 1 表示黑色，不能直接与非 PBM 的原始值相减。
+- 任一图含原生 Alpha 时，显示两侧的 8 位 Alpha 和 Δα(B−A)，无 Alpha 的图在显示中视为完全不透明（255）。当任一图 Maxval 不是 255 时，也显示可用的原始 Alpha；原始 Δα 仅在双方均含原始 Alpha 且 Maxval 相同时计算。例如 Maxval 65535 下原始 Alpha 32768 → 32769，显示 Alpha 均为 127，显示差值为 0，原始差值为 +1。无原始 Alpha 显示为「—」，不是 0。
+
+对齐按原始像素索引，不自动配准；复制像素、导出 PNG 和文件自动刷新仍针对原图 A。B 是本地快照，如需更新请重新选择。

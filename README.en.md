@@ -98,6 +98,7 @@ npm ci
 npm run build:wasm
 npm run compile
 node --test "test/*.test.cjs"
+npx tsc --noEmit
 npx --yes @vscode/vsce@4.1.1 package --out ppm-preview.vsix
 python test/check-vsix.py ppm-preview.vsix
 ```
@@ -127,4 +128,9 @@ During a failed refresh, the viewer labels the previous frame and disables copy 
 
 ### Compare two images
 
-Open a supported Netpbm image, then use **Compare PPM…** to choose another local image with the same dimensions. Pan, zoom, and pixel lock are synchronized. The status bar shows A/B display RGB and the signed channel difference Δ(B−A) at the same pixel index. When either Maxval is not 255, it also shows raw values; a raw difference is shown only if both Maxval values match. The viewer does not register images. Pixel copy, PNG export, and file watching still apply to A; reselect B to update its snapshot.
+Open a supported Netpbm image, then use **Compare Netpbm…** to choose another local image with the same dimensions. Pan, zoom, and pixel lock are synchronized. The status bar shows A/B display RGB and the signed channel difference Δ(B−A) at the same pixel index.
+
+- When either Maxval is not 255, it also shows raw values. Raw RGB differences require matching Maxval values and either two PBM images or two non-PBM images; PBM encodes black as 1, so its raw samples cannot be directly subtracted from non-PBM samples.
+- When either image has native alpha, the bar shows both 8-bit alpha values and Δα(B−A); images without alpha are displayed as fully opaque (255). If either Maxval is not 255, available raw alpha samples are also shown. Raw Δα requires both images to have native alpha and matching Maxval values. For example, at Maxval 65535, raw alpha 32768 → 32769 displays as 127 → 127: display delta 0, raw delta +1. Missing raw alpha is shown as “—”, not 0.
+
+The viewer does not register images. Pixel copy, PNG export, and file watching still apply to A; reselect B to update its snapshot.
