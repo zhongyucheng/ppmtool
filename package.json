@@ -58,8 +58,7 @@
     "watch": "webpack --watch",
     "package": "npm run build:wasm && webpack --mode production --env production",
     "build:wasm": "wasm-pack build rust --target web --out-dir ../pkg --locked",
-    "build:wasm:dev": "wasm-pack build rust --target web --out-dir ../pkg --dev",
-    "lint": "eslint src --ext ts"
+    "build:wasm:dev": "wasm-pack build rust --target web --out-dir ../pkg --dev"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
